@@ -44,15 +44,15 @@ def save(m,file,meshes,move={},anim=None):
         out+=put(i,x,sub)
     open(f'{O}{file}.w3d','wb').write(out); R=M.Model(file,out); return R
 # --- pictures: fill the empty places with the nearest colour, so that small sizes stay clean; three plain colours for thin things
-PLAIN={'pole':(.10,.10,.095),'white':(.42,.41,.38),'lampface':(.60,.57,.46)}
+NAME='zhb_hq'; PLAIN={'pole':(.10,.10,.095),'white':(.42,.41,.38),'lampface':(.60,.57,.46)}
 def picture(D,st,snow):
     a=D[f'img{snow}'].astype('f4'); c=np.clip(a[...,:3],0,None); m=(a[...,3]>.5).astype('f4'); n=len(m); L=[(c*m[...,None],m)]
     while L[-1][1].shape[0]>1: q,w=L[-1]; L.append(tuple(x.reshape(x.shape[0]//2,2,x.shape[1]//2,2,*x.shape[2:]).mean((1,3)) for x in (q,w)))
     f=L[-1][0]/max(L[-1][1].max(),1e-6)
     for q,w in L[-2::-1]: f=f.repeat(2,0).repeat(2,1); k=w[...,None]; f=np.where(k>0,q/np.maximum(k,1e-6),f)
-    sp={}; b=n//64; free=[(y,x) for y in range(0,n,b) for x in range(0,n,b) if m[y:y+b,x:x+b].max()==0]; assert len(free)>=3,len(free)
+    sp={}; b=n//64; free=[(y,x) for y in range(0,n,b) for x in range(0,n,b) if m[y:y+b,x:x+b].max()==0]; assert len(free)>=len(PLAIN),len(free)
     for (k,col),(y,x) in zip(PLAIN.items(),free): f[y:y+b,x:x+b]=np.array(col)*((.25 if k=='lampface' else .6) if st=='dead' else 1); sp[k]=((x+b/2)/n,1-(y+b/2)/n)
-    G=GAIN*(.8 if snow else 1); f=f*G/(1+.35*f*G); im=Image.fromarray((np.clip(f,0,1)**(1/2.2)*255+.5).astype('u1')); im=im if n==SIZE else im.resize((SIZE,SIZE),Image.BOX); im=im.filter(ImageFilter.UnsharpMask(1.2,60,2)); dds(im,f'{O}zhb_hq_{st}{"_s" if snow else ""}.dds'); return sp
+    G=GAIN*(.8 if snow else 1); f=f*G/(1+.35*f*G); im=Image.fromarray((np.clip(f,0,1)**(1/2.2)*255+.5).astype('u1')); im=im if n==SIZE else im.resize((SIZE,SIZE),Image.BOX); im=im.filter(ImageFilter.UnsharpMask(1.2,60,2)); dds(im,f'{O}{NAME}_{st}{"_s" if snow else ""}.dds'); return sp
 def part(D,names,sp):
     v=np.concatenate([D[n+'_v'] for n in names]); n=np.concatenate([D[n+'_n'] for n in names]); uv=np.concatenate([D[n+'_uv'] for n in names]).astype('f8').copy(); tg=np.concatenate([D[n+'_tag'] for n in names])
     for k,p in sp.items(): uv[tg==k]=p
