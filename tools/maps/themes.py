@@ -1,4 +1,4 @@
-"""Six maps with the looks of the user's pictures, on the enlarged Twilight Flame. usage: themes.py <out folder> [theme...]
+"""Six maps with the looks of the user's pictures, on the enlarged Twilight Flame. usage: [AREA=1.5] themes.py <out folder> [theme...]
 Ground comes from ground.py; trees are official models with recoloured pictures. Textures go into one .big that is loaded with -mod."""
 from concurrent.futures import ProcessPoolExecutor
 import io, math, os, re, struct, sys
@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
 import mapfile as m, enlarge as en, dress as ds, relief
-HERE = os.path.dirname(os.path.abspath(__file__)); BASE, AREA = 'Twilight Flame', 2; PARTS = ['open', 'open2', 'floor', 'slope']
+HERE = os.path.dirname(os.path.abspath(__file__)); BASE, AREA = 'Twilight Flame', float(os.environ.get('AREA', 2)); FORD = math.sqrt(AREA / 2); PARTS = ['open', 'open2', 'floor', 'slope']
 NATURE = m.from_big(r'Data\INI\Object\NatureProp.ini').decode('latin1')
 DRAWTAG = re.search(r'(?m)^\s*Draw\s*=\s*\S+\s+(\S+)', m.from_big(r'Data\INI\Default\Object.ini').decode('latin1'))[1]
 def water(c, depth=7, clear=.88):   # colour of deep water; the bottom shows through less and less down to `depth`
@@ -65,7 +65,7 @@ def builder(t, names_, info):
     def dress(C, H, cliff, b, _, names, old, K):
         h, w = C.shape; Y, X = np.mgrid[:h, :w]; objs = list(ds.objects(old)); nm = lambda o: m.R(o, 20).str().decode('latin1'); pos = lambda o: [v * K / 10 + b for v in struct.unpack_from('<ff', o)]
         starts = [pos(o) for _, _, o in objs if re.search(rb'Player_\d_Start', o)]; spots = [pos(o) for _, _, o in objs if re.match('Supply|Tech|.*Road|.*Bridge|WoodTower|Quonset', nm(o))]
-        ctx = relief.context(old, K, b, info['way']); N, closed, mt, water, lakes, _, nh = relief.shape(H, cliff, b, *ctx, t['seed'], t.get('lakes', 8), (b + 222, b + 452), t.get('volcano', False)); H[:] = N; cliff[:] = closed
+        ctx = relief.context(old, K, b, info['way']); N, closed, mt, water, lakes, _, nh = relief.shape(H, cliff, b, *ctx, t['seed'], t.get('lakes', 8), (b + round(222 * FORD), b + round(452 * FORD)), t.get('volcano', False)); H[:] = N; cliff[:] = closed
         ids, lab = relief.reachable(~closed & ~lakes, ctx[0]); assert len(set(ids)) == 1 and ids[0] > 0, (t['name'], ids); info.update(water=water, lakes=lakes)
         free = nd.distance_transform_edt(~lakes) > 2.5
         for x, y in starts: free &= np.hypot(X - x, Y - y) > ds.BASE
@@ -171,6 +171,8 @@ def big(path, files):
     open(path, 'wb').write(b'BIGF' + struct.pack('<I', off) + struct.pack('>II', len(files), head) + idx + body)
 def huts():
     rng = np.random.default_rng(8); return [[(str(rng.choice(['GrassHut01', 'GrassHut02', 'GrassHut03'])), r * math.cos(a), r * math.sin(a), 0., a + 1.57) for r, n in ((70, 3), (150, 6)) for a in np.arange(n) * 2 * math.pi / n + rng.random() * 3] for _ in range(3)]
+if AREA != 2:
+    for t in T.values(): t['name'] += f' x{AREA:g}'
 def one(a): files = {}; build(a[0], a[1], files); return files
 if __name__ == '__main__':
     files = {}; extras(files); keys = sys.argv[2:] or list(T)
