@@ -57,9 +57,11 @@ def a():
     fence(P,[(30,70,G),(82,70,G),(82,-20,G)]); fence(P,[(-38,70,G),(-82,70,G),(-82,-44,G),(-52,-44,G)]); flagpole(P,33,-52,0,42); [jersey(P,x,-49,0,10) for x in (-46,-57)]; [jersey(P,x,-49,0,10) for x in (76,)]; generator(P,73,6,G); [barrel(P,x,y,G,m) for x,y,m in ((29,-4,'green'),(32,-3,'green'),(30,-1,'rust'),(33,0,'tan'),(29.5,2,'green'))]; crates(P,33,-18,G,2); crates(P,-44,-12,G,4); [flood(P,x,y,G,26,a,3) for x,y,a in ((79,-22,(-1,-.6)),(-79,-40,(1,-.4)))]
     path(P,[(24.6,40,3),(24.6,40,18),(24.6,56,18)],.35,'steel'); path(P,[(-36.6,58,2),(-36.6,58,19)],.35,'rust')
     return P,[('humvee',(57,-30,G),-1.35)],dict(hero=((-3,-2,15),(112,-262,150),52),game=((0,-2,12),(0,-262,236),56))
-def b():
-    """B: a hardened command bunker: thick sloping walls, flat radar faces, radome, blast door, helipad"""
-    P=P_(); apron(P,[(-84,84,-66,72)],mat='slab'); G=1.0
+BOLTS=True                                                   # the game version leaves them out: from far they are only dots
+def b(P=None):
+    """B: a hardened command bunker: thick sloping walls, flat radar faces, radome, blast door, helipad.
+    P.g names the piece that the next shapes belong to; the game version is painted piece by piece (gameb.py)"""
+    P=P or P_(); P.g='slab'; apron(P,[(-84,84,-66,72)],mat='slab'); G=1.0
     def block(x0,x1,y0,y1,z0,z1,i,nx,ny,rows=2,mat='conc',skip=()):
         """sloping block covered with thick cast plates; gives back its four walls (front, right, back, left)"""
         lo,hi=rect(x0,x1,y0,y1),rect(x0,x1,y0,y1,i); prism(P,lo,z0,hi,z1,'conc2',.3); W=[((*lo[k],z0),(*lo[(k+1)%4],z0),(*hi[(k+1)%4],z1),(*hi[k],z1)) for k in range(4)]
@@ -67,36 +69,36 @@ def b():
             n=nx if k%2==0 else ny
             for a_ in range(n):
                 for b_ in range(rows):
-                    if (k,a_,b_) not in skip: plate(P,q,a_/n+.0025,(a_+1)/n-.0025,b_/rows+.006,(b_+1)/rows-.006,-.3,.75,mat,.16); [plate(P,q,(a_+u)/n-.25/(50),(a_+u)/n+.25/(50),(b_+v)/rows-.012,(b_+v)/rows+.012,.7,.79,'dsteel',0) for u in (.16,.84) for v in (.16,.84)]
+                    if (k,a_,b_) not in skip: plate(P,q,a_/n+.0025,(a_+1)/n-.0025,b_/rows+.006,(b_+1)/rows-.006,-.3,.75,mat,.16); BOLTS and [plate(P,q,(a_+u)/n-.25/(50),(a_+u)/n+.25/(50),(b_+v)/rows-.012,(b_+v)/rows+.012,.7,.79,'dsteel',0) for u in (.16,.84) for v in (.16,.84)]
         return W
-    def slit(q,u0,u1,v0,v1): plate(P,q,u0,u1,v0,v1,.5,.9,'black',0); plate(P,q,u0+.004,u1-.004,v0+.03,v1-.03,.85,.95,'glass',0); plate(P,q,u0-.01,u1+.01,v1,v1+.07,.4,2.6,'steel',.12); plate(P,q,u0-.01,u1+.01,v0-.06,v0,.4,1.5,'conc',.12); [plate(P,q,u-.004,u+.004,v0,v1+.05,.4,2.2,'steel',.05) for u in (u0-.006,u1+.006)]
-    W=block(-62,32,-34,58,G,21,8,8,8); bx(P,-63,33,-35,59,G-.2,G+1.6,'conc2',.3)
+    def slit(q,u0,u1,v0,v1): plate(P,q,u0,u1,v0,v1,.5,.9,'black',0); plate(P,q,u0+.002,u1-.002,v0+.008,v1-.012,.85,.95,'glass',0); plate(P,q,u0-.01,u1+.01,v1,v1+.07,.4,2.6,'steel',.12); plate(P,q,u0-.01,u1+.01,v0-.06,v0,.4,1.5,'conc',.12); [plate(P,q,u-.004,u+.004,v0,v1+.05,.4,2.2,'steel',.05) for u in (u0-.006,u1+.006)]
+    P.g='main'; W=block(-62,32,-34,58,G,21,8,8,8); bx(P,-63,33,-35,59,G-.2,G+1.6,'conc2',.3)
     [slit(W[0],u,u+.085,.56,.72) for u in (.04,.165,.75,.875)]; [slit(W[1],u,u+.085,.56,.72) for u in (.06,.20)]; [slit(W[3],u,u+.085,.56,.72) for u in (.08,.24,.40,.60,.76)]
     bx(P,-53.6,23.6,-25.6,49.6,20.9,21.4,'roof',0); parapet(P,-54.4,24.4,-26.4,50.4,21,2.3,1.3); Z=21.4; rail(P,[(-53,-25,23.5),(23,-25,23.5)],2.6)
-    T=block(-44,6,-8,44,Z,39,6,4,4,2); bx(P,-44.6,6.6,-8.6,44.6,Z,Z+1.4,'team',.15); bx(P,-37.6,-.4,-1.6,37.6,39,39.4,'roof',0); parapet(P,-38.4,.4,-2.4,38.4,39,2.2,1.2); Y_=39.4
+    P.g='tower'; T=block(-44,6,-8,44,Z,39,6,4,4,2); bx(P,-44.6,6.6,-8.6,44.6,Z,Z+1.4,'team',.15); bx(P,-37.6,-.4,-1.6,37.6,39,39.4,'roof',0); parapet(P,-38.4,.4,-2.4,38.4,39,2.2,1.2); Y_=39.4
     for q,(u0,u1) in ((T[0],(.27,.73)),(T[1],(.27,.73))):           # flat radar faces
         plate(P,q,u0,u1,.16,.90,.6,1.5,'steel',.2); plate(P,q,u0+.02,u1-.02,.20,.86,1.4,1.7,'dsteel',0); n=15
         for i in range(n):
             for j in range(9): a_=u0+.03+(u1-u0-.06)*i/n; c_=.22+.62*j/9; plate(P,q,a_+.002,a_+(u1-u0-.06)/n-.002,c_+.008,c_+.61/9-.008,1.65,1.85,'pv',0)
-    [slit(T[0],u,u+.14,.50,.72) for u in (.06,.80)]; radome(P,(-20,24,Y_+10.5),12.5); cyl(P,-20,24,Y_,8.5,5.5,'conc'); cyl(P,-20,24,Y_+5.2,10.2,.8,'steel'); rail(P,[(-20+10*math.cos(t),24+10*math.sin(t),Y_+6) for t in (2*math.pi*i/14 for i in range(15))],3)
-    ac(P,-32,4,Y_,7,6,4.6,'tan'); ac(P,-7,8,Y_,8,6,4.6,'white',2); bx(P,-22,-14,0,7,Y_,Y_+6,'conc'); mandoor(P,-18,0,Y_); duct(P,[(-32,8,Y_+1.8),(-32,16,Y_+1.8)],1.1); [whip(P,x,y,Y_,h) for x,y,h in ((-35,35,26),(-4,35,30),(-3,30,20))]; lattice(P,-33,30,Y_,24,2.0,1.0,5,'steel',.22); [beam(P,(-33-w,30,Y_+z),(-33+w,30,Y_+z),.12,'dsteel',6) for w,z in ((3,23),(2.4,20.5),(3,18))]
-    ac(P,14,40,Z,9,7,5,'tan',2); ac(P,14,28,Z,7,6,4.6,'white'); duct(P,[(14,24,Z+1.8),(14,8,Z+1.8),(7,8,Z+1.8)],1.4); ac(P,-49,8,Z,5,9,4.6,'tan'); dish(P,(15,-13,Z+10),7.5,(.35,-.70,.62)); cyl(P,15,-12.4,Z,1.3,7.5,'steel',seg=20); bx(P,12,18,-15,-9,Z,Z+1.2,'conc'); dish(P,(-49,-14,Z+6),4.6,(-.3,-.75,.58)); cyl(P,-49,-13.6,Z,.8,4.6,'steel',seg=16); path(P,[(-51.5,20,Z+.6),(-51.5,46,Z+.6),(10,46,Z+.6)],.35,'steel'); [bx(P,x,x+4,y,y+4,Z,Z+1,'steel') for x,y in ((-49,30),(-49,38),(18,0))]
+    [slit(T[0],u,u+.14,.50,.72) for u in (.06,.80)]; P.g='radome'; radome(P,(-20,24,Y_+10.5),12.5); cyl(P,-20,24,Y_,8.5,5.5,'conc'); cyl(P,-20,24,Y_+5.2,10.2,.8,'steel'); rail(P,[(-20+10*math.cos(t),24+10*math.sin(t),Y_+6) for t in (2*math.pi*i/14 for i in range(15))],3)
+    P.g='roof'; ac(P,-32,4,Y_,7,6,4.6,'tan'); ac(P,-7,8,Y_,8,6,4.6,'white',2); bx(P,-22,-14,0,7,Y_,Y_+6,'conc'); mandoor(P,-18,0,Y_); duct(P,[(-32,8,Y_+1.8),(-32,16,Y_+1.8)],1.1); [whip(P,x,y,Y_,h) for x,y,h in ((-35,35,26),(-4,35,30),(-3,30,20))]; P.g='thin'; lattice(P,-33,30,Y_,24,2.0,1.0,5,'steel',.22); [beam(P,(-33-w,30,Y_+z),(-33+w,30,Y_+z),.12,'dsteel',6) for w,z in ((3,23),(2.4,20.5),(3,18))]
+    P.g='roof'; ac(P,14,40,Z,9,7,5,'tan',2); ac(P,14,28,Z,7,6,4.6,'white'); duct(P,[(14,24,Z+1.8),(14,8,Z+1.8),(7,8,Z+1.8)],1.4); ac(P,-49,8,Z,5,9,4.6,'tan'); P.g='dish'; dish(P,(15,-13,Z+10),7.5,(.35,-.70,.62)); P.g='roof'; cyl(P,15,-12.4,Z,1.3,7.5,'steel',seg=20); bx(P,12,18,-15,-9,Z,Z+1.2,'conc'); dish(P,(-49,-14,Z+6),4.6,(-.3,-.75,.58)); cyl(P,-49,-13.6,Z,.8,4.6,'steel',seg=16); path(P,[(-51.5,20,Z+.6),(-51.5,46,Z+.6),(10,46,Z+.6)],.35,'steel'); [bx(P,x,x+4,y,y+4,Z,Z+1,'steel') for x,y in ((-49,30),(-49,38),(18,0))]
     # blast door between two wing walls
-    c=-15
+    c=-15; P.g='entry'
     for k in (1,-1): P.loft([[(c+k*13,-62,G),(c+k*17,-62,G),(c+k*17,-24,G),(c+k*13,-24,G)],[(c+k*13,-61,8),(c+k*16,-61,8),(c+k*16,-24,24),(c+k*13,-24,24)]],mat='conc',bevel=.3); stripes(P,c+k*15-1.9,c+k*15+1.9,-62.1,2,6.6)
     bx(P,c-13,c+13,-36,-22,18.6,26,'conc',.35); bx(P,c-13.3,c+13.3,-36.6,-35.6,21.4,23.2,'team',.1); bx(P,c-13,c+13,-32,-26,G,18.6,'conc2',0); bx(P,c-12.2,c+12.2,-33.4,-32,G,18.4,'dsteel',.1)
     for x0,x1 in ((c-11.8,c-.15),(c+.15,c+11.8)):
         bx(P,x0,x1,-34.6,-33.2,G+.2,18,'steel',.25); [bx(P,x0+.6,x1-.6,-35.3,-34.5,z,z+1.5,'pv',.15) for z in (2,6.8,11.6,16)]; [bx(P,x,x+1.2,-35.3,-34.5,1.6,17.6,'pv',.15) for x in (x0+.6,x1-1.8)]; m=(x0+x1)/2; hoop(P,(m,-34.6,9.6),(0,-1,0),[(0,2.1),(.6,2.1),(.6,1.5),(0,1.5)],28,'dsteel'); [bar(P,(m,-35.1,9.6),(m+2*math.cos(t),-35.1,9.6+2*math.sin(t)),.16) for t in (.5,2.6,4.7)]
     stripes(P,c-12,c+12,-36.05,18.6,19.6); [walllamp(P,c+k*9,-36,20.6) for k in (1,-1)]; text('COMMAND',(c,-36.1,24.5),2.2,'mark',(math.pi/2,0,0)); rail(P,[(c-13,-36,26),(c+13,-36,26)],3.2); [flood(P,c+k*12,-34,26,4) for k in (1,-1)]
-    # helipad on the roof of the garage, so the way out of the garage door stays open
-    hx,hy=60,37; o=lambda r_:[(hx+r_*math.cos(t),hy+r_*math.sin(t)) for t in (math.pi/4*(i+.5) for i in range(8))]; prism(P,o(19),20.2,o(21.5),23,'conc',.3); prism(P,o(23),23,o(23),24,'steel',.15); prism(P,o(22.2),24,o(22.2),24.2,'tarmac',0); H=24.2; ringmark(P,(hx,hy,H),17.5,.9,'marky'); ringmark(P,(hx,hy,H),10.5,.6,'mark')
+    # garage; on its roof the helipad, so the way out of the door stays open. The door is high enough for the game's bulldozer
+    P.g='garage'; g=23.5; block(38,82,10,64,G,g,5,4,4,2,skip=[(0,a_,b_) for a_ in range(4) for b_ in range(2)]); bx(P,38.5,81.5,9.2,16,20,g+.6,'conc',.35); [bx(P,x0,x1,8.8,16,G,21.6,'conc',.35) for x0,x1 in ((38.5,45.5),(74.5,81.5))]; bx(P,45.5,74.5,13,15,G,20,'black',0); [bx(P,x-.7,x+.7,11.4,12.4,G,18.4,'dsteel',.08) for x in (46.1,73.9)]; bx(P,45.3,74.7,9.8,11.8,17.6,20,'steel',.25); bx(P,43.5,76.5,15.5,58.5,g,g+.4,'roof',0); parapet(P,42.6,77.4,14.6,59.4,g,1.8,1.2); text('07',(60,9.1,22.2),2.4,'mark',(math.pi/2,0,0))
+    P.g='door'; bx(P,46.5,73.5,11.35,11.7,G,17.6,'door',0); stripes(P,46.5,73.5,11.34,G+.05,G+.7)
+    P.g='pad'; hx,hy=60,37; o=lambda r_:[(hx+r_*math.cos(t),hy+r_*math.sin(t)) for t in (math.pi/4*(i+.5) for i in range(8))]; prism(P,o(19),g+.2,o(21.5),g+2.4,'conc',.3); prism(P,o(23),g+2.4,o(23),g+3.4,'steel',.15); prism(P,o(22.2),g+3.4,o(22.2),g+3.6,'tarmac',0); H=g+3.6; ringmark(P,(hx,hy,H),17.5,.9,'marky'); ringmark(P,(hx,hy,H),10.5,.6,'mark')
     for q in ((-5.2,-3.6,-6.5,6.5),(3.6,5.2,-6.5,6.5),(-3.6,3.6,-.8,.8)): bx(P,hx+q[0],hx+q[1],hy+q[2],hy+q[3],H-.05,H+.05,'mark',0)
-    Q=o(22.8); [(cyl(P,*(Q[i][j]+(Q[(i+1)%8][j]-Q[i][j])*u for j in (0,1)),24.1,.4,.6,'lamp',seg=10)) for i in range(8) for u in (.2,.8)]; E_=o(26.5); [P.add([(*Q[i],23.6),(*Q[(i+1)%8],23.6),(*E_[(i+1)%8],24.9),(*E_[i],24.9)],[[0,1,2,3]],mat='mesh',bevel=0) for i in range(8) if i!=3]; [beam(P,(*Q[i],23.6),(*E_[i],24.9),.16) for i in range(8)]; [beam(P,(*E_[i],24.9),(*E_[(i+1)%8],24.9),.14) for i in range(8) if i!=3]
-    bx(P,23,39.5,34,40,23.4,24,'steel',.1); [rail(P,[(24,y,24),(38.5,y,24)],3.6) for y in (34,40)]; [bar(P,(31,y,G),(31,y,23.4),.4) for y in (34.5,39.5)]
-    [jersey(P,x,-63.5,0,10) for x in (36,)]; [bx(P,x-.35,x+.35,-58,-8,G,G+.1,'marky',0) for x in (46,74)]; star(P,(60,-44,G+.05),(0,0,1),(0,1,0),5); ringmark(P,(60,-44,G+.05),6.2,.7)
-    # garage, half in the ground
-    g=block(38,82,10,64,G,20,5,4,4,2,skip=[(0,a_,b_) for a_ in range(4) for b_ in range(2)]); bx(P,38.5,81.5,9.2,16,15.4,20.6,'conc',.35); [bx(P,x0,x1,8.8,16,G,18,'conc',.35) for x0,x1 in ((38.5,45.5),(74.5,81.5))]; bx(P,45.5,74.5,12,15,G,15.4,'black',0); rolldoor(P,46.5,73.5,11.6,G,13.0); bx(P,43.5,76.5,15.5,58.5,20,20.4,'roof',0); parapet(P,42.6,77.4,14.6,59.4,20,1.8,1.2); text('07',(60,9.1,18.6),2.4,'mark',(math.pi/2,0,0)); whip(P,76,58,20.4,22); ac(P,34.5,20,G,6,8,5,'tan')
-    hesco(P,(-80,-44,G),(-80,68,G),9,7); hesco(P,(-76,68,G),(34,68,G),9,7); [twall(P,x,-61) for x in (-80,-74,-68,-62,-56)]; [twall(P,x,-61) for x in (-50,)]; bags(P,[(8,-64,G),(18,-64,G),(22,-58,G),(22,-50,G)],5); generator(P,-70,30,G); generator(P,-70,14,G); container(P,-71,-22,G,math.pi/2,'sheett'); crates(P,14,-42,G,3); [barrel(P,x,y,G,m) for x,y,m in ((24,-40,'green'),(27,-39,'rust'),(25,-37,'green'))]; flagpole(P,26,-44,G,44); [flood(P,x,y,G,27,a_,3) for x,y,a_ in ((-76,-52,(1,-.3)),(35,-8,(.6,-1)))]; path(P,[(-63,-20,2.4),(-63,50,2.4)],.4,'rust'); [bx(P,x,x+5,-65.6,-65.1,G,G+.09,'marky',0) for x in range(-48,30,8)]
+    Q=o(22.8); [(cyl(P,*(Q[i][j]+(Q[(i+1)%8][j]-Q[i][j])*u for j in (0,1)),H-.1,.4,.6,'lamp',seg=10)) for i in range(8) for u in (.2,.8)]; E_=o(26.5); P.g='net'; [P.add([(*Q[i],H-.6),(*Q[(i+1)%8],H-.6),(*E_[(i+1)%8],H+.7),(*E_[i],H+.7)],[[0,1,2,3]],mat='mesh',bevel=0) for i in range(8) if i!=3]; [beam(P,(*Q[i],H-.6),(*E_[i],H+.7),.16) for i in range(8)]; [beam(P,(*E_[i],H+.7),(*E_[(i+1)%8],H+.7),.14) for i in range(8) if i!=3]
+    P.g='bridge'; bx(P,18,39.5,34,38,H-.8,H-.2,'steel',.1); [rail(P,[(18.5,y,H-.2),(38.5,y,H-.2)],3.6) for y in (34,38)]; [bar(P,(31,y,G),(31,y,H-.8),.4) for y in (34.5,37.5)]; stairs(P,18.4,22.4,26,Z,34,H-.2)
+    P.g='slab'; [bx(P,x-.35,x+.35,-58,-8,G,G+.1,'marky',0) for x in (46,74)]; star(P,(60,-44,G+.05),(0,0,1),(0,1,0),5); ringmark(P,(60,-44,G+.05),6.2,.7); P.g='yard'; jersey(P,36,-63.5,0,10); whip(P,76,58,g+.4,22); ac(P,34.5,20,G,6,8,5,'tan')
+    P.g='hesco'; hesco(P,(-80,-44,G),(-80,68,G),9,7); hesco(P,(-76,68,G),(34,68,G),9,7); P.g='twall'; [twall(P,x,-61) for x in range(-80,-49,6)]; P.g='yard'; bags(P,[(8,-64,G),(18,-64,G),(22,-58,G),(22,-50,G)],5); generator(P,-70,30,G); generator(P,-70,14,G); container(P,-71,-22,G,math.pi/2,'sheett'); crates(P,14,-42,G,3); [barrel(P,x,y,G,m) for x,y,m in ((24,-40,'green'),(27,-39,'rust'),(25,-37,'green'))]; flagpole(P,26,-44,G,44); [flood(P,x,y,G,27,a_,3) for x,y,a_ in ((-76,-52,(1,-.3)),(35,-8,(.6,-1)))]; P.g='main'; path(P,[(-63.2,-20,2.4),(-63.2,50,2.4)],.4,'rust'); P.g='slab'; [bx(P,x,x+5,-65.6,-65.1,G,G+.09,'marky',0) for x in range(-48,30,8)]
     return P,[('humvee',(60,-18,G),-1.57)],dict(hero=((-2,-2,12),(112,-262,150),52),game=((0,-2,12),(0,-262,236),56))
 def c():
     """C: a present-day base: three floors of panels and glass, control tower, wide hangar, solar panels"""

@@ -8,5 +8,5 @@ try:
     for _ in range(60):
         time.sleep(1); m=re.search(r'logic (\d+) objects',S('dump',f))
         if m and int(m[1])>30: break
-    r=S('ff',str(int(mins*1800))).splitlines()[-1]; S('dump',f); rows=list(csv.reader(open(f))); print(tag,r,f'{time.time()-t:.0f}s','running',p.poll() is None,'| header',rows[0][:9]); k=[i for i,c in enumerate(rows[0]) if 'player' in c.lower()]; print('  per player',sorted(collections.Counter(x[k[0]] for x in rows[1:] if k and len(x)>k[0]).items()))
+    r=S('ff',str(int(mins*1800))).splitlines()[-1]; S('dump',f); rows=list(csv.reader(open(f))); print(tag,r,f'{time.time()-t:.0f}s','running',p.poll() is None,'exit code',p.returncode,'| header',rows[0][:9]); k=[i for i,c in enumerate(rows[0]) if 'player' in c.lower()]; print('  per player',sorted(collections.Counter(x[k[0]] for x in rows[1:] if k and len(x)>k[0]).items()))
 finally: p.kill(); p.wait()
