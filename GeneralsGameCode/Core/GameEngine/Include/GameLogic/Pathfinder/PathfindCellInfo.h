@@ -27,17 +27,19 @@ class PathfindCell;
 class PathfindCellInfo
 {
 	friend class PathfindCell;
+	friend class PathfindOpenListIndex;
 public:
 #if RETAIL_COMPATIBLE_PATHFINDING
 	static void forceCleanPathFindCellInfos();
 #endif
-	static void allocateCellInfos();
+	static void allocateCellInfos(Bool isLargeMap = false);
 	static void releaseCellInfos();
 
 	static PathfindCellInfo * getACellInfo(PathfindCell *cell, const ICoord2D &pos);
 	static void releaseACellInfo(PathfindCellInfo *theInfo);
 
 protected:
+	static UnsignedInt s_infoCount;
 	static PathfindCellInfo *s_infoArray;
 	static PathfindCellInfo *s_firstFree;							///<
 
@@ -48,6 +50,8 @@ protected:
 	PathfindCell *m_cell;															///< Cell this info belongs to currently.
 
 	UnsignedShort m_totalCost, m_costSoFar;	///< cost estimates for A* search
+	UnsignedShort m_openBucket;	///< total cost this cell was put on the open list with
+	Byte m_clearDiameter;	///< clear diameter found for this cell by the current ground path search, or -1
 
 	/// have to include cell's coordinates, since cells are often accessed via pointer only
 	ICoord2D m_pos;

@@ -114,6 +114,9 @@ public:
 	Bool m_useTreeSway;
 	Bool m_useDrawModuleLOD;
 	Bool m_useHeatEffects;
+	Bool m_useTerrainShadows;	///< mountains throw shadows on the ground and low ground is darker, read from the options file at start
+	Bool m_useWaterReflections;	///< water has waves that reflect the sky and the sun, and foam at the shore, read from the options file at start
+	Bool m_useColorGrading;	///< warm film look and glow over the 3D view, read from the options file at start
 	Bool m_useFpsLimit;
 	Bool m_dumpAssetUsage;
 	Int m_framesPerSecondLimit;

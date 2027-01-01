@@ -238,6 +238,9 @@ BaseHeightMapRenderObjClass::BaseHeightMapRenderObjClass()
 	m_x=0;
 	m_y=0;
 	m_needFullUpdate = false;
+	m_terrainShadeWidth = 0;
+	m_terrainShadeBorder = 0;
+	m_terrainShadeKey = 0;
 	m_showImpassableAreas = false;
 	m_updating = false;
 	//Set height to the maximum value that can be stored.
@@ -498,6 +501,106 @@ void BaseHeightMapRenderObjClass::ReAcquireResources()
 }
 
 //=============================================================================
+// BaseHeightMapRenderObjClass::updateTerrainShadows
+//=============================================================================
+/** TheSuperHackers @feature Mountains throw soft shadows on the ground and low ground gets less light from the sky.
+	This is calculated when a map is loaded or the sun moves, and is then only looked up when the ground is lit.
+	Ground that is made flat under a new building keeps its shadows, because this takes too long to do in a match. */
+//=============================================================================
+void BaseHeightMapRenderObjClass::updateTerrainShadows(WorldHeightMap *pMap, Bool isNewMap)
+{
+	if (!TheGlobalData->m_useTerrainShadows || !pMap || !pMap->getDataPtr())
+	{
+		m_terrainShade.clear();
+		m_terrainShadeKey = 0;
+		return;
+	}
+
+	const Int width = pMap->getXExtent();
+	const Int height = pMap->getYExtent();
+	const UnsignedByte *data = pMap->getDataPtr();
+	Vector3 sun(-TheGlobalData->m_terrainLightPos[0].x, -TheGlobalData->m_terrainLightPos[0].y, -TheGlobalData->m_terrainLightPos[0].z);
+	sun.Normalize();
+
+	Int i, x, y;
+	const UnsignedInt key = 1 + REAL_TO_INT(sun.X*1000.0f)*7919 + REAL_TO_INT(sun.Y*1000.0f)*104729;
+	if (!isNewMap && key == m_terrainShadeKey && m_terrainShade.size() == width*height)
+		return;
+
+	m_terrainShadeKey = key;
+	m_terrainShadeWidth = width;
+	m_terrainShadeBorder = pMap->getBorderSizeInline();
+	m_terrainShade.resize(width*height);
+
+	Real highest = 0.0f;
+	std::vector<Real> ground(width*height);
+	for (i=0; i<width*height; i++)
+	{
+		ground[i] = data[i]*MAP_HEIGHT_SCALE;
+		highest = std::max(highest, ground[i]);
+	}
+
+	// Average height around each vertex: two passes of a box filter in both directions.
+	const Int radius = 6;
+	std::vector<Real> average(ground);
+	std::vector<Real> line(std::max(width, height));
+	for (Int pass=0; pass<4; pass++)
+	{
+		const Int count = (pass&1) ? width : height;
+		const Int length = (pass&1) ? height : width;
+		const Int step = (pass&1) ? width : 1;
+		const Int next = (pass&1) ? 1 : width;
+		for (Int n=0; n<count; n++)
+		{
+			Real *row = &average[n*next];
+			for (i=0; i<length; i++)
+				line[i] = row[i*step];
+			Real sum = 0.0f;
+			for (i=-radius; i<=radius; i++)
+				sum += line[std::clamp(i, 0, length-1)];
+			for (i=0; i<length; i++)
+			{
+				row[i*step] = sum / (2*radius+1);
+				sum += line[std::min(i+radius+1, length-1)] - line[std::max(i-radius, 0)];
+			}
+		}
+	}
+
+	const Real flat = sqrt(sun.X*sun.X + sun.Y*sun.Y);
+	const Bool isSunLow = flat > 0.05f && sun.Z > 0.05f;
+	const Real stepX = isSunLow ? sun.X/flat : 0.0f;
+	const Real stepY = isSunLow ? sun.Y/flat : 0.0f;
+	const Real rise = isSunLow ? sun.Z/flat*MAP_XY_FACTOR : 0.0f;
+	for (y=0; y<height; y++)
+	{
+		for (x=0; x<width; x++)
+		{
+			const Int index = y*width+x;
+			Real clear = 1.0f;	//how far the sun ray passes above the ground, as a part of the soft edge
+			Real ray = ground[index] + 1.0f;
+			Real px = x, py = y;
+			for (Int k=1; isSunLow && clear > -0.5f; k++)
+			{
+				ray += rise;
+				px += stepX;
+				py += stepY;
+				if (ray > highest || px < 0.0f || py < 0.0f || px >= width-1 || py >= height-1)
+					break;
+				const Int cx = (Int)px;
+				const Int cy = (Int)py;
+				const Real fx = px-cx;
+				const Real fy = py-cy;
+				const Real *g = &ground[cy*width+cx];
+				const Real h = (g[0]*(1.0f-fx) + g[1]*fx)*(1.0f-fy) + (g[width]*(1.0f-fx) + g[width+1]*fx)*fy;
+				clear = std::min(clear, (ray-h)/(1.5f + k*1.2f));
+			}
+			m_terrainShade[index].sun = REAL_TO_INT(255.0f*std::clamp(clear+0.5f, 0.0f, 1.0f));
+			m_terrainShade[index].sky = REAL_TO_INT(128.0f*std::clamp(1.0f - (average[index]-ground[index])*0.022f, 0.5f, 1.18f));
+		}
+	}
+}
+
+//=============================================================================
 // BaseHeightMapRenderObjClass::doTheLight
 //=============================================================================
 /** Calculates the diffuse lighting for a vertex in the terrain, taking all of the
@@ -517,6 +620,21 @@ void BaseHeightMapRenderObjClass::doTheLight(VERTEX_FORMAT *vb, const Vector3*li
 	shadeR = TheGlobalData->m_terrainAmbient[0].red;	//only the first terrain light contributes to ambient
 	shadeG = TheGlobalData->m_terrainAmbient[0].green;
 	shadeB = TheGlobalData->m_terrainAmbient[0].blue;
+
+	Real sunlight = 1.0f;
+	if (!m_terrainShade.empty())
+	{
+		const UnsignedInt index = (REAL_TO_INT_FLOOR(vb->y/MAP_XY_FACTOR + 0.5f) + m_terrainShadeBorder)*m_terrainShadeWidth
+			+ REAL_TO_INT_FLOOR(vb->x/MAP_XY_FACTOR + 0.5f) + m_terrainShadeBorder;
+		if (index < m_terrainShade.size())
+		{
+			sunlight = m_terrainShade[index].sun/255.0f;
+			const Real sky = m_terrainShade[index].sky/128.0f;
+			shadeR *= sky;
+			shadeG *= sky;
+			shadeB *= sky;
+		}
+	}
 
 	if (pLightsIterator) {
 		for (pLightsIterator->First(); !pLightsIterator->Is_Done(); pLightsIterator->Next())
@@ -583,6 +701,7 @@ void BaseHeightMapRenderObjClass::doTheLight(VERTEX_FORMAT *vb, const Vector3*li
 		shade = Vector3::Dot_Product(light[lightIndex], *normal);
 		if (shade > 1.0) shade = 1.0;
 		if(shade < 0.0f) shade = 0.0f;
+		if (lightIndex == 0) shade *= sunlight;
 		terrainDiffuse=&TheGlobalData->m_terrainDiffuse[lightIndex];
 		shadeR += shade*terrainDiffuse->red;
 		shadeG += shade*terrainDiffuse->green;
@@ -1849,6 +1968,7 @@ Int BaseHeightMapRenderObjClass::initHeightData(Int x, Int y, WorldHeightMap *pM
 			if (TheWaterTransparency->m_minWaterOpacity != m_currentMinWaterOpacity)
 				initDestAlphaLUT();
 		}
+		updateTerrainShadows(pMap, TRUE);
 	}
 
 	Set_Force_Visible(TRUE);	//terrain is always visible.
@@ -2199,6 +2319,7 @@ void BaseHeightMapRenderObjClass::removeTerrainBibDrawable(DrawableID id)
 void BaseHeightMapRenderObjClass::staticLightingChanged()
 {
 	// Cause the terrain to get updated with new lighting.
+	updateTerrainShadows(m_map, FALSE);
 	scheduleFullUpdate();
 
 	// Cause the scorches to get updated with new lighting.
@@ -2583,8 +2704,8 @@ void BaseHeightMapRenderObjClass::renderShoreLinesSorted(CameraClass *pCamera)
 						vb->diffuse=0;
 						vb->u1=shoreInfo->t0;
 						vb->v1=0;
-						vb->u2=0;
-						vb->v2=0;
+						vb->u2=vb->x;
+						vb->v2=vb->y;
 						vb++;
 
 						vb->x = shoreInfo->verts[3];
@@ -2596,8 +2717,8 @@ void BaseHeightMapRenderObjClass::renderShoreLinesSorted(CameraClass *pCamera)
 						vb->diffuse=0;
 						vb->u1=shoreInfo->t1;
 						vb->v1=0;
-						vb->u2=0;
-						vb->v2=0;
+						vb->u2=vb->x;
+						vb->v2=vb->y;
 						vb++;
 
 						vb->x = shoreInfo->verts[6];
@@ -2609,8 +2730,8 @@ void BaseHeightMapRenderObjClass::renderShoreLinesSorted(CameraClass *pCamera)
 						vb->diffuse=0;
 						vb->u1=shoreInfo->t2;
 						vb->v1=0;
-						vb->u2=0;
-						vb->v2=0;
+						vb->u2=vb->x;
+						vb->v2=vb->y;
 						vb++;
 
 						vb->x = shoreInfo->verts[9];
@@ -2622,8 +2743,8 @@ void BaseHeightMapRenderObjClass::renderShoreLinesSorted(CameraClass *pCamera)
 						vb->diffuse=0;
 						vb->u1=shoreInfo->t3;
 						vb->v1=0;
-						vb->u2=0;
-						vb->v2=0;
+						vb->u2=vb->x;
+						vb->v2=vb->y;
 						vb++;
 
 						if (m_map->getQuickFlipState(x,tileY))
@@ -2705,8 +2826,8 @@ flushVertexBuffer0:
 						vb->diffuse=0;
 						vb->u1=shoreInfo->t0;
 						vb->v1=0;
-						vb->u2=0;
-						vb->v2=0;
+						vb->u2=vb->x;
+						vb->v2=vb->y;
 						vb++;
 
 						vb->x = shoreInfo->verts[3];
@@ -2718,8 +2839,8 @@ flushVertexBuffer0:
 						vb->diffuse=0;
 						vb->u1=shoreInfo->t1;
 						vb->v1=0;
-						vb->u2=0;
-						vb->v2=0;
+						vb->u2=vb->x;
+						vb->v2=vb->y;
 						vb++;
 
 						vb->x = shoreInfo->verts[6];
@@ -2731,8 +2852,8 @@ flushVertexBuffer0:
 						vb->diffuse=0;
 						vb->u1=shoreInfo->t2;
 						vb->v1=0;
-						vb->u2=0;
-						vb->v2=0;
+						vb->u2=vb->x;
+						vb->v2=vb->y;
 						vb++;
 
 						vb->x = shoreInfo->verts[9];
@@ -2744,8 +2865,8 @@ flushVertexBuffer0:
 						vb->diffuse=0;
 						vb->u1=shoreInfo->t3;
 						vb->v1=0;
-						vb->u2=0;
-						vb->v2=0;
+						vb->u2=vb->x;
+						vb->v2=vb->y;
 						vb++;
 
 						if (m_map->getQuickFlipState(tileX,y))
@@ -2784,6 +2905,7 @@ flushVertexBuffer1:
 			Renderer::Set_Index_Buffer(ib_access,0);
 			Renderer::Set_Vertex_Buffer(vb_access);
 			Renderer::Draw_Triangles(	0,indexCount/3, 0,	vertexCount);	//draw a quad, 2 triangles, 4 verts
+			TheWaterRenderObj->drawShoreFoam(indexCount/3, vertexCount);
 			m_numVisibleShoreLineTiles += indexCount/6;
 		}
 

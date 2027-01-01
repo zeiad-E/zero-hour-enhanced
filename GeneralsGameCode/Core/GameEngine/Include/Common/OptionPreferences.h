@@ -113,6 +113,9 @@ public:
 	Bool getTreesEnabled();
 	Bool getExtraAnimationsDisabled();
 	Bool getUseHeatEffects();
+	Bool getUseColorGrading();
+	Bool getUseWaterReflections();
+	Bool getUseTerrainShadows();
 	Bool getDynamicLODEnabled();
 	Bool getFPSLimitEnabled();
 	Bool getBuildingOcclusionEnabled();

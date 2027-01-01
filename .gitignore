@@ -1,0 +1,37 @@
+# The original game's files and everything made from them stay out (copyright Electronic Arts).
+*.big
+*.w3d
+*.W3D
+*.map
+*.rep
+*.tga
+*.dds
+/backup/
+/tools/maps/out/
+/tools/vehicles/new/out*/
+/tools/vehicles/new/bk/
+/tools/vehicles/new/ic/
+/tools/vehicles/new/pv/
+/tools/vehicles/new/*.npz
+/tools/vehicles/new/*.png
+
+# Pictures and videos made by other people
+/references/
+/tools/maps/themes/
+
+# Personal settings
+/play/*.ini
+/tools/build/options-backup/
+/.claude/
+
+# Work files and programs
+/tools/rea/
+/tools/perf/work/
+/tools/vehicles/work/
+/play/*.exe
+/tools/**/*.exe
+*.pdb
+*.ilk
+*.obj
+__pycache__/
+/.engine-upstream.git/

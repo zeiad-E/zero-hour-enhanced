@@ -26,6 +26,112 @@
 #include <Utility/algorithm_adapter.h>
 
 /**
+ * TheSuperHackers @performance Finds the place of a cell on the sorted open list without walking the list.
+ * Remembers the last cell on the list for every total cost, and which total costs are on the list.
+ * The order of the list is the same as with the insertion sorts.
+ */
+class PathfindOpenListIndex
+{
+public:
+	void clear()
+	{
+		memset(m_used, 0, sizeof(m_used));
+		memset(m_usedWords, 0, sizeof(m_usedWords));
+		m_count = 0;
+		m_isValid = true;
+	}
+
+	void invalidate() { m_isValid = false; }
+	Bool isValid() const { return m_isValid; }
+	UnsignedInt getCount() const { return m_count; }
+
+	/// Get the cell to insert the new cell after, or null for the list head. Returns false if the list was changed without the index.
+	Bool findPrevious(const PathfindCellInfo* info, Bool preferCostSoFar, PathfindCellInfo*& previous) const
+	{
+		previous = nullptr;
+		const Int bucket = findUsedAtOrBelow(info->m_totalCost);
+		if (bucket < 0)
+			return true;
+
+		previous = m_last[bucket];
+		if (!previous->m_open || previous->m_openBucket != bucket || !previous->m_cell || previous->m_cell->m_info != previous)
+			return false;
+
+		if (preferCostSoFar) {
+			while (previous && PathfindCell::hasHigherPriority(info, previous))
+				previous = previous->m_prevOpen;
+		}
+		return true;
+	}
+
+	void add(PathfindCellInfo* info)
+	{
+		const UnsignedInt bucket = info->m_totalCost;
+		info->m_openBucket = info->m_totalCost;
+		if (!info->m_nextOpen || info->m_nextOpen->m_openBucket != bucket)
+			m_last[bucket] = info;
+		m_used[bucket >> 5] |= 1u << (bucket & 31);
+		m_usedWords[bucket >> 10] |= 1u << ((bucket >> 5) & 31);
+		++m_count;
+	}
+
+	void remove(PathfindCellInfo* info)
+	{
+		const UnsignedInt bucket = info->m_openBucket;
+		--m_count;
+		if (!(m_used[bucket >> 5] & (1u << (bucket & 31))) || m_last[bucket] != info)
+			return;
+
+		if (info->m_prevOpen && info->m_prevOpen->m_openBucket == bucket) {
+			m_last[bucket] = info->m_prevOpen;
+			return;
+		}
+		m_used[bucket >> 5] &= ~(1u << (bucket & 31));
+		if (m_used[bucket >> 5] == 0)
+			m_usedWords[bucket >> 10] &= ~(1u << ((bucket >> 5) & 31));
+	}
+
+private:
+	static Int highestBit(UnsignedInt value)
+	{
+		Int bit = 0;
+		if (value >> 16) { bit += 16; value >>= 16; }
+		if (value >> 8) { bit += 8; value >>= 8; }
+		if (value >> 4) { bit += 4; value >>= 4; }
+		if (value >> 2) { bit += 2; value >>= 2; }
+		return bit + (Int)(value >> 1);
+	}
+
+	Int findUsedAtOrBelow(UnsignedInt bucket) const
+	{
+		Int word = bucket >> 5;
+		UnsignedInt bits = m_used[word] & (0xFFFFFFFFu >> (31 - (bucket & 31)));
+		if (bits == 0) {
+			Int group = word >> 5;
+			UnsignedInt words = m_usedWords[group] & ((1u << (word & 31)) - 1);
+			while (words == 0) {
+				if (--group < 0)
+					return -1;
+				words = m_usedWords[group];
+			}
+			word = (group << 5) + highestBit(words);
+			bits = m_used[word];
+		}
+		return (word << 5) + highestBit(bits);
+	}
+
+	enum { BUCKETS = 65536 }; // total costs are 16 bit
+	PathfindCellInfo* m_last[BUCKETS];
+	UnsignedInt m_used[BUCKETS / 32];
+	UnsignedInt m_usedWords[BUCKETS / 1024];
+	UnsignedInt m_count;
+	Bool m_isValid;
+};
+
+// There is only one pathfinder, and it has only one open list.
+static PathfindOpenListIndex s_openListIndex;
+
+/**
  * Constructor
  */
 PathfindCell::PathfindCell() :m_info(nullptr)
@@ -638,6 +744,39 @@ void PathfindCell::reverseInsertionSort(PathfindCellList& list)
 /// put self on "open" list in ascending cost order, return new list
 void PathfindCell::putOnSortedOpenList( PathfindCellList &list )
 {
+	m_info->m_clearDiameter = -1;
+	if (list.m_head == nullptr) {
+		s_openListIndex.clear();
+	}
+#if RETAIL_COMPATIBLE_PATHFINDING
+	// The retail insertion sort gives up after this many cells, so the list is not sorted anymore.
+	if (!s_useFixedPathfinding && s_openListIndex.getCount() >= PATHFIND_CELLS_PER_FRAME) {
+		s_openListIndex.invalidate();
+	}
+	const Bool preferCostSoFar = s_useFixedPathfinding;
+#else
+	const Bool preferCostSoFar = true;
+#endif
+	PathfindCellInfo* previous;
+	if (s_openListIndex.isValid() && s_openListIndex.findPrevious(m_info, preferCostSoFar, previous)) {
+		PathfindCellInfo* next = previous ? previous->m_nextOpen : (list.m_head ? list.m_head->m_info : nullptr);
+		m_info->m_open = true;
+		m_info->m_closed = false;
+		m_info->m_prevOpen = previous;
+		m_info->m_nextOpen = next;
+		if (previous)
+			previous->m_nextOpen = m_info;
+		else
+			list.m_head = this;
+		if (next)
+			next->m_prevOpen = m_info;
+		else
+			list.m_tail = this;
+		s_openListIndex.add(m_info);
+		return;
+	}
+	s_openListIndex.invalidate();
+
 #if RETAIL_COMPATIBLE_PATHFINDING
 	if (!s_useFixedPathfinding) {
 		forwardInsertionSortRetailCompatible(list);
@@ -661,6 +800,8 @@ void PathfindCell::removeFromOpenList( PathfindCellList &list )
 {
 	DEBUG_ASSERTCRASH(m_info, ("Has to have info."));
 	DEBUG_ASSERTCRASH(m_info->m_closed==FALSE && m_info->m_open==TRUE, ("Serious error - Invalid flags. jba"));
+	if (s_openListIndex.isValid())
+		s_openListIndex.remove(m_info);
 	if (m_info->m_nextOpen)
 		m_info->m_nextOpen->m_prevOpen = m_info->m_prevOpen;
 	else {

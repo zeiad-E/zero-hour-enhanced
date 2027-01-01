@@ -857,6 +857,12 @@ void Pathfinder::newMap()
 	bounds.hi.y = REAL_TO_INT_FLOOR(terrainExtent.hi.y / PATHFIND_CELL_SIZE_F);
 	bounds.hi.x--;
 	bounds.hi.y--;
+	const Bool isLargeMap = (bounds.hi.x+1)*(bounds.hi.y+1) > LARGE_MAP_CELL_COUNT;
+#if RETAIL_COMPATIBLE_PATHFINDING
+	if (isLargeMap) {
+		s_useFixedPathfinding = true;
+	}
+#endif
 	Bool dataAllocated = false;
 	if (m_extent.hi.x==bounds.hi.x && m_extent.hi.y==bounds.hi.y) {
 		if (m_blockOfMapCells != nullptr && m_map!=nullptr) {
@@ -868,6 +874,7 @@ void Pathfinder::newMap()
 	if (!dataAllocated) {
 		m_extent = bounds;
 		DEBUG_ASSERTCRASH(m_map == nullptr, ("Can't reallocate pathfind cells."));
+		PathfindCellInfo::allocateCellInfos(isLargeMap);
  		m_zoneManager.allocateBlocks(m_extent);
 		// Allocate cells.
 		m_blockOfMapCells = MSGNEW("PathfindMapCells") PathfindCell[(bounds.hi.x+1)*(bounds.hi.y+1)];
@@ -2362,8 +2369,12 @@ struct ExamineCellsStruct
 			{
 				// already on one of the lists - if existing costSoFar is less,
 				// the new cell is on a longer path, so skip it
-				if (to->getCostSoFar() <= newCostSoFar)
-					return 0; // keep going.
+				if (to->getCostSoFar() <= newCostSoFar) {
+					// TheSuperHackers @performance On large maps, do not walk the rest of the line again for every examined cell.
+					// The cell that is already on a list looks along its own line to the goal when it is examined.
+					const ICoord2D &extent = pathfinder->m_extent.hi;
+					return (extent.x+1)*(extent.y+1) > LARGE_MAP_CELL_COUNT ? 1 : 0;
+				}
 			}
 
 			to->setCostSoFar(newCostSoFar);
@@ -3235,6 +3246,7 @@ struct GroundCellsStruct
 
 			// insert to in open list such that open list is sorted, smallest total path cost first
 			to->putOnSortedOpenList( pathfinder->m_openList );
+			to->setClearDiameter(clearDiameter);
 	}
 
 	return 0;	// keep going
@@ -3511,8 +3523,6 @@ Path *Pathfinder::findGroundPath( const Coord3D *from,
 					}
 				}
 
-				// See how wide the cell is.
-				clearDiameter = clearCellForDiameter(crusher, newCellCoord.x, newCellCoord.y, newCell->getLayer(), pathDiameter);
 				if (newCell->getType() != PathfindCell::CELL_CLEAR) {
 					continue;
 				}
@@ -3520,6 +3530,14 @@ Path *Pathfinder::findGroundPath( const Coord3D *from,
 					continue;
 				}
 				neighborFlags[i] = true;
+
+				// See how wide the cell is.
+				// TheSuperHackers @performance Cells on a list were measured before by this search. Most neighbors are on a list.
+				if (onList && newCell->getClearDiameter() >= 0) {
+					clearDiameter = newCell->getClearDiameter();
+				} else {
+					clearDiameter = clearCellForDiameter(crusher, newCellCoord.x, newCellCoord.y, newCell->getLayer(), pathDiameter);
+				}
 
 				if (!newCell->allocateInfo(newCellCoord)) {
 					// Out of cells for pathing...
@@ -3572,6 +3590,9 @@ Path *Pathfinder::findGroundPath( const Coord3D *from,
 
 			// insert newCell in open list such that open list is sorted, smallest total path cost first
 			newCell->putOnSortedOpenList( m_openList );
+			if (newCell!=goalCell) {
+				newCell->setClearDiameter(clearDiameter);
+			}
 		}
 	}
 	// failure - goal cannot be reached

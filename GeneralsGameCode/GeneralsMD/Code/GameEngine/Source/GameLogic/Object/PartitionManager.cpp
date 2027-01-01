@@ -117,6 +117,12 @@ const Real HUGE_DIST_SQR = (HUGE_DIST*HUGE_DIST);
 //-----------------------------------------------------------------------------
 static PartitionContactList* TheContactList = nullptr;
 
+// TheSuperHackers @performance An index of the cells that have objects in them, so that wide searches do not need to
+// visit every cell of the map. Keeps the occupied cells in any order, and for every cell its place there, or -1.
+static std::vector<Int> s_occupiedCells;
+static std::vector<Int> s_occupiedCellPlaces;
+static std::vector<UnsignedShort> s_offsetRadius; // the radius in m_radiusVec for every cell offset
+
 //-----------------------------------------------------------------------------
 //         Local Types
 //-----------------------------------------------------------------------------
@@ -978,15 +984,9 @@ class PartitionContactList
 {
 private:
 
-	/*
-		socketcount should be prime (and "not too close to a power of 2) for best results.
-
-		if this one isn't large enough, try this website:
-		http://www.utm.edu/research/primes/lists/small/1000.txt
-
-		So how is this chosen? Eh, pretty much based on experimentation.
-	*/
-	enum { PartitionContactList_SOCKET_COUNT = 5381 };
+	// TheSuperHackers @performance Raised from 5381, because battles with thousands of units create more than
+	// 50000 contacts per frame. This relies on hash2ints mixing its bits well.
+	enum { PartitionContactList_SOCKET_COUNT = 65536 };
 
 
 	PartitionContactListNode* m_contactHash[PartitionContactList_SOCKET_COUNT];
@@ -1440,6 +1440,13 @@ void PartitionCell::friend_addToCellList(CellAndObjectIntersection *coi)
 	{
 		coi->friend_addToCellList(&m_firstCoiInCell);
 		++m_coiCount;
+
+		const Int cell = m_cellY * ThePartitionManager->getCellCountX() + m_cellX;
+		if (s_occupiedCellPlaces[cell] < 0)
+		{
+			s_occupiedCellPlaces[cell] = s_occupiedCells.size();
+			s_occupiedCells.push_back(cell);
+		}
 	}
 }
 
@@ -1450,6 +1457,16 @@ void PartitionCell::friend_removeFromCellList(CellAndObjectIntersection *coi)
 	{
 		coi->friend_removeFromCellList(&m_firstCoiInCell);
 		--m_coiCount;
+
+		const Int cell = m_cellY * ThePartitionManager->getCellCountX() + m_cellX;
+		if (m_firstCoiInCell == nullptr && s_occupiedCellPlaces[cell] >= 0)
+		{
+			const Int lastCell = s_occupiedCells.back();
+			s_occupiedCells[s_occupiedCellPlaces[cell]] = lastCell;
+			s_occupiedCellPlaces[lastCell] = s_occupiedCellPlaces[cell];
+			s_occupiedCellPlaces[cell] = -1;
+			s_occupiedCells.pop_back();
+		}
 	}
 }
 
@@ -2393,16 +2410,12 @@ void PartitionData::detachFromGhostObject()
 inline UnsignedInt hash2ints(Int a, Int b)
 {
 	// do it this way so that [a,b] always hashes to the same value as [b,a].
-	// this is unsophisticated but reasonable, since all ObjectIDs will
-	// quite likely be well below 65536...
-	if (a < b)
-	{
-		return (a<<16)+b;
-	}
-	else
-	{
-		return (b<<16)+a;
-	}
+	const UnsignedInt lo = (a < b) ? a : b;
+	const UnsignedInt hi = (a < b) ? b : a;
+
+	// TheSuperHackers @performance Mix the bits, because colliding objects tend to have ids close to each other.
+	const UnsignedInt hash = ((lo * 0x9E3779B1u) ^ hi) * 0x85EBCA6Bu;
+	return hash ^ (hash >> 16);
 }
 
 
@@ -2668,6 +2681,8 @@ void PartitionManager::init()
 		m_cellCountY = REAL_TO_INT_CEIL(m_worldExtents.height() * m_cellSizeInv);
 		m_totalCellCount = m_cellCountX * m_cellCountY;
 		m_cells = MSGNEW("PartitionManager_Cells") PartitionCell[m_totalCellCount];
+		s_occupiedCells.clear();
+		s_occupiedCellPlaces.assign(m_totalCellCount, -1);
 		for (Int x = 0; x < m_cellCountX; x++)
 		{
 			for (Int y = 0; y < m_cellCountY; y++)
@@ -2779,7 +2794,8 @@ void PartitionManager::update()
 			m_updatedSinceLastReset = true;
 		}
 
-		PartitionContactList ctList;
+		// Is static because it is too large for the stack.
+		static PartitionContactList ctList;
 		TheContactList = &ctList;
 		while (m_dirtyModules)
 		{
@@ -2812,6 +2828,7 @@ void PartitionManager::update()
 		}
 
 		ctList.processContactList();
+		ctList.resetContactList();
 #ifdef INTENSE_DEBUG
 		DEBUG_ASSERTLOG(cc==0,("updated partition info for %d objects",cc));
 #endif
@@ -3236,6 +3253,8 @@ void PartitionManager::calcRadiusVec()
 
 	m_radiusVec.clear();
 	m_radiusVec.resize(m_maxGcoRadius+1, OffsetVec());
+	s_offsetRadius.clear();
+	s_offsetRadius.reserve((cx*2-1)*(cy*2-1));
 
 	ICoord2D cur;
 	for (cur.y = -cy+1; cur.y < cy; ++cur.y)
@@ -3250,6 +3269,7 @@ void PartitionManager::calcRadiusVec()
 			DEBUG_ASSERTCRASH(curRadius <= m_maxGcoRadius, ("expected max of %d but got %d",m_maxGcoRadius,curRadius));
 			if (curRadius <= m_maxGcoRadius)
 				m_radiusVec[curRadius].push_back(cur);
+			s_offsetRadius.push_back(curRadius);
 		}
 	}
 
@@ -3357,16 +3377,51 @@ Object *PartitionManager::getClosestObjects(
 		m_radiusVec[curRadius] contains a list of the cells (foo) that could
 		contain objects that are <= (curRadius * cellSize) distance away from cell (0,0).
 	*/
+	// TheSuperHackers @performance After many more cells were visited than there are occupied cells, only visit the occupied
+	// cells, sorted into the same order: by radius, then y, then x.
+	static std::vector<Int64> sortedCells;
+	size_t sortedCellIndex = 0;
+	Bool useSortedCells = FALSE;
+	size_t visitedCellCount = 0;
+
   for (Int curRadius = 0; curRadius <= maxRadiusLimit; ++curRadius)
   {
     const OffsetVec& offsets = m_radiusVec[curRadius];
 		if (offsets.empty())
 			continue;
-    for (OffsetVec::const_iterator it = offsets.begin(); it != offsets.end(); ++it)
+
+		// The center can be off the map, and then there is no radius for some of the offsets.
+		if (!useSortedCells && visitedCellCount > 16 * s_occupiedCells.size() && getCellAt(cellCenterX, cellCenterY) != nullptr)
 		{
-			PartitionCell* thisCell = getCellAt(cellCenterX + it->x, cellCenterY + it->y);
-			if (thisCell == nullptr)
-				continue;
+			useSortedCells = TRUE;
+			sortedCells.clear();
+			for (size_t i = 0; i < s_occupiedCells.size(); ++i)
+			{
+				const Int cellX = s_occupiedCells[i] % m_cellCountX;
+				const Int cellY = s_occupiedCells[i] / m_cellCountX;
+				const Int radius = s_offsetRadius[(cellY - cellCenterY + m_cellCountY - 1) * (m_cellCountX * 2 - 1) + cellX - cellCenterX + m_cellCountX - 1];
+				if (radius >= curRadius && radius <= maxRadiusLimit)
+					sortedCells.push_back(((Int64)radius << 32) + s_occupiedCells[i]);
+			}
+			std::sort(sortedCells.begin(), sortedCells.end());
+		}
+		visitedCellCount += offsets.size();
+
+		for (size_t i = 0; useSortedCells || i < offsets.size(); ++i)
+		{
+			PartitionCell* thisCell;
+			if (useSortedCells)
+			{
+				if (sortedCellIndex >= sortedCells.size() || (Int)(sortedCells[sortedCellIndex] >> 32) != curRadius)
+					break;
+				thisCell = &m_cells[(Int)(sortedCells[sortedCellIndex++] & 0xFFFFFFFF)];
+			}
+			else
+			{
+				thisCell = getCellAt(cellCenterX + offsets[i].x, cellCenterY + offsets[i].y);
+				if (thisCell == nullptr || s_occupiedCellPlaces[thisCell - m_cells] < 0)
+					continue;
+			}
 
 			for (CellAndObjectIntersection *thisCoi = thisCell->getFirstCoiInCell(); thisCoi; thisCoi = thisCoi->getNextCoi())
 			{

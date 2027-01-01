@@ -203,7 +203,9 @@ void View::setHeightAboveGround(Real z)
 	// if our zoom is limited, we will stay within a predefined distance from the terrain
 	if( m_zoomLimited )
 	{
-		m_heightAboveGround = clampLowFirst(z, m_minHeightAboveGround, m_maxHeightAboveGround);
+		// TheSuperHackers @feature Allows zooming out farther than the default camera height to see more of the battlefield.
+		constexpr const Real MaxZoomOutFactor = 2.0f;
+		m_heightAboveGround = clampLowFirst(z, m_minHeightAboveGround, m_maxHeightAboveGround * MaxZoomOutFactor);
 	}
 	else
 	{

@@ -245,38 +245,45 @@ void __fastcall ZoneBlock::resolveBlockZones(Int srcZone, Int targetZone, zoneSt
 	}
 }
 
+// TheSuperHackers @performance The global zones are joined as a union-find: every zone points to a lower zone it is joined
+// with, or to itself. Joining two zones does not need to rewrite the whole table anymore, which took too long on large maps.
+// flattenZones gives the same table as before.
+static Int findZone(zoneStorageType* zoneEquivalency, Int zone)
+{
+	while (zoneEquivalency[zone] != zone)
+	{
+		zoneEquivalency[zone] = zoneEquivalency[zoneEquivalency[zone]];
+		zone = zoneEquivalency[zone];
+	}
+	return zone;
+}
+
 void __fastcall ZoneBlock::resolveZones(Int srcZone, Int targetZone, zoneStorageType* zoneEquivalency, Int sizeOfZE)
 {
-	Int i;
 	// We have two zones being combined now. Keep the lower zone.
 	DEBUG_ASSERTCRASH(srcZone != 0 && targetZone != 0, ("Bad resolve zones	."));
 	DEBUG_ASSERTCRASH(srcZone < sizeOfZE && targetZone < sizeOfZE, ("Bad resolve zones	."));
-	srcZone = zoneEquivalency[srcZone];
-	targetZone = zoneEquivalency[targetZone];
-	DEBUG_ASSERTCRASH(srcZone < sizeOfZE && targetZone < sizeOfZE, ("Bad resolve zones	."));
-	zoneStorageType finalZone;
+	srcZone = findZone(zoneEquivalency, srcZone);
+	targetZone = findZone(zoneEquivalency, targetZone);
 	if (targetZone < srcZone)
 	{
-		finalZone = zoneEquivalency[targetZone];
+		zoneEquivalency[srcZone] = targetZone;
 	}
 	else
 	{
-		finalZone = zoneEquivalency[srcZone];
-	}
-	DEBUG_ASSERTCRASH(finalZone < sizeOfZE, ("Bad resolve zones	."));
-	for (i = 0; i < sizeOfZE; i++)
-	{
-		zoneStorageType ze = zoneEquivalency[i];
-		if (ze == targetZone || ze == srcZone)
-		{
-			zoneEquivalency[i] = finalZone;
-		}
+		zoneEquivalency[targetZone] = srcZone;
 	}
 }
 
 void ZoneBlock::flattenZones(zoneStorageType* zoneArray, zoneStorageType* zoneHierarchical, Int sizeOfZones)
 {
 	Int i;
+	// Joined zones always point to a lower zone, so one pass is enough to point every zone to the lowest one.
+	for (i = 0; i < sizeOfZones; i++)
+	{
+		zoneArray[i] = zoneArray[zoneArray[i]];
+	}
+
 	for (i = 0; i < sizeOfZones; i++)
 	{
 		Int zone1 = zoneArray[i];
@@ -285,25 +292,53 @@ void ZoneBlock::flattenZones(zoneStorageType* zoneArray, zoneStorageType* zoneHi
 		zone2 = zoneHierarchical[zone1];
 		zoneArray[i] = zone2;
 	}
-#if 1
+
+	// From here the zones can point to higher zones, so list the members of every zone to rewrite only those.
+	static std::vector<Int> firstMember;
+	static std::vector<Int> nextMember;
+	firstMember.assign(sizeOfZones, -1);
+	nextMember.assign(sizeOfZones, -1);
+	for (i = 0; i < sizeOfZones; i++)
+	{
+		nextMember[i] = firstMember[zoneArray[i]];
+		firstMember[zoneArray[i]] = i;
+	}
 
 	for (i = 0; i < sizeOfZones; i++)
 	{
-		Int zone1 = zoneArray[i];
-		Int zone2 = zoneHierarchical[i];
-		if (zone1 != zone2)
+		if (zoneArray[i] == zoneHierarchical[i])
 		{
-			resolveZones(zone1, zone2, zoneArray, sizeOfZones);
+			continue;
+		}
+		const Int srcZone = zoneArray[zoneArray[i]];
+		const Int targetZone = zoneArray[zoneHierarchical[i]];
+		const Int finalZone = zoneArray[targetZone < srcZone ? targetZone : srcZone];
+		for (Int pass = 0; pass < 2; pass++)
+		{
+			const Int oldZone = pass == 0 ? srcZone : targetZone;
+			if (oldZone == finalZone || firstMember[oldZone] < 0)
+			{
+				continue;
+			}
+			Int member = firstMember[oldZone];
+			zoneArray[member] = finalZone;
+			while (nextMember[member] >= 0)
+			{
+				member = nextMember[member];
+				zoneArray[member] = finalZone;
+			}
+			nextMember[member] = firstMember[finalZone];
+			firstMember[finalZone] = firstMember[oldZone];
+			firstMember[oldZone] = -1;
 		}
 	}
-#endif
 }
 
 void ZoneBlock::applyZone(PathfindCell& targetCell, const PathfindCell& sourceCell, zoneStorageType* zoneEquivalency, Int sizeOfZE)
 {
 	DEBUG_ASSERTCRASH(sourceCell.getZone() != 0, ("Unset source zone."));
-	Int srcZone = zoneEquivalency[sourceCell.getZone()];
-	Int targetZone = zoneEquivalency[targetCell.getZone()];
+	Int srcZone = findZone(zoneEquivalency, sourceCell.getZone());
+	Int targetZone = findZone(zoneEquivalency, targetCell.getZone());
 
 	if (targetZone == 0)
 	{

@@ -43,6 +43,10 @@ constexpr const UnsignedInt MAX_SAFE_PATH_CELL_COUNT = 2000;
 // Number of cells we will search pathfinding per frame.
 constexpr const UnsignedInt PATHFIND_CELLS_PER_FRAME = 5000;
 
+// TheSuperHackers @feature Maps with more cells than this are larger than every original map (346921 cells at most).
+// They do not have to play like retail, so the pathfinder uses the fixed code and more resources on them.
+constexpr const Int LARGE_MAP_CELL_COUNT = 400000;
+
 constexpr const Int COST_ORTHOGONAL = 10;
 constexpr const Int COST_DIAGONAL = 14;
 constexpr const Real COST_TO_DISTANCE_FACTOR = 1.0f / 10.0f;

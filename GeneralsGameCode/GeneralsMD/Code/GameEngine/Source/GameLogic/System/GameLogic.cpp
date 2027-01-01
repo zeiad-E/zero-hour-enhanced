@@ -2511,6 +2511,12 @@ void GameLogic::loadMapINI( AsciiString mapName )
 }
 
 // ------------------------------------------------------------------------------------------------
+static bool isLowerSleepyIndex(const UpdateModulePtr a, const UpdateModulePtr b)
+{
+	return a->friend_getIndexInLogic() < b->friend_getIndexInLogic();
+}
+
+// ------------------------------------------------------------------------------------------------
 /** Process the destroy list, destroying all pending objects.
  * The destroy list exists to ensure that all objects have a chance to
  * see each other at each simulation frame - the object list is the
@@ -2560,14 +2566,22 @@ void GameLogic::processDestroyList()
 		UpdateModulePtr sleepyUpdatesForThisObject[MAX_SUO];
 		Int numSUO = 0;
 
-		for (std::vector<UpdateModulePtr>::iterator it2 = m_sleepyUpdates.begin(); it2 != m_sleepyUpdates.end(); ++it2)
+		// TheSuperHackers @performance Collect the updates from the object itself, instead of searching the
+		// updates of all objects. Sort them by index to keep the original erase order, because it affects
+		// the order of equal priority updates in the heap.
+		for (BehaviorModule** b = currentObject->getBehaviorModules(); *b; ++b)
 		{
-			UpdateModulePtr u = *it2;
-			if (u->friend_getObject() == currentObject && numSUO < MAX_SUO)
+#ifdef DIRECT_UPDATEMODULE_ACCESS
+			UpdateModulePtr u = (UpdateModulePtr)((*b)->getUpdate());
+#else
+			UpdateModulePtr u = (*b)->getUpdate();
+#endif
+			if (u && u->friend_getIndexInLogic() >= 0 && numSUO < MAX_SUO)
 			{
 				sleepyUpdatesForThisObject[numSUO++] = u;
 			}
 		}
+		std::sort(sleepyUpdatesForThisObject, sleepyUpdatesForThisObject + numSUO, isLowerSleepyIndex);
 
 		for (--numSUO; numSUO >= 0; --numSUO)
 		{
@@ -4679,13 +4693,8 @@ void GameLogic::initTimeOutValues()
 // ------------------------------------------------------------------------------------------------
 UnsignedInt GameLogic::getObjectCount()
 {
-	UnsignedInt totalObjects = 0;
-	Object *obj;
-	for( obj = getFirstObject(); obj; obj = obj->getNextObject() )
-	{
-		++totalObjects;
-	}
-	return totalObjects;
+	// TheSuperHackers @performance The lookup table holds the same objects as the object list.
+	return m_objHash.size();
 }
 
 // ------------------------------------------------------------------------------------------------

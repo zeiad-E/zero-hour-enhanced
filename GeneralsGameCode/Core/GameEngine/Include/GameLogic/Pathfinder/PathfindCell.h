@@ -130,6 +130,8 @@ public:
 	Bool getOpen() const {return m_info->m_open;}
 	Bool getClosed() const {return m_info->m_closed;}
 	UnsignedInt getCostSoFar() const {return m_info->m_costSoFar;}
+	Int getClearDiameter() const {return m_info->m_clearDiameter;}
+	void setClearDiameter(Int diameter) {m_info->m_clearDiameter = diameter;}
 	UnsignedInt getTotalCost() const {return m_info->m_totalCost;}
 
 	UnsignedInt getTotalCostDifference(PathfindCell& other) const;
@@ -176,6 +178,7 @@ public:
 private:
 	// TheSuperHackers @fix Mauller 20/11/2026 Prefer greater cost-so-far when total path costs are tied.
 	// Equal total and cost-so-far values retain insertion order.
+	friend class PathfindOpenListIndex;
 	static Bool hasHigherPriority(const PathfindCellInfo* a, const PathfindCellInfo* b)
 	{
 		if (a->m_totalCost == b->m_totalCost)
@@ -191,11 +194,12 @@ private:
 	UnsignedInt m_blockedByAlly : 1;          ///< True if this cell is blocked by an allied unit.
 	UnsignedInt m_obstacleIsFence : 1;        ///< True if occupied by a fence.
 	UnsignedInt m_obstacleIsTransparent : 1;  ///< True if obstacle is transparent (undefined if obstacleid is invalid)
+	UnsignedInt m_aircraftGoal : 1;           ///< This is an aircraft goal cell.
+	UnsignedInt m_pinched : 1;                ///< This cell is surrounded by obstacle cells.
 
-	zoneStorageType m_zone : 14;              ///< Zone. Each zone is a set of adjacent terrain type.  If from & to in the same zone, you can successfully pathfind.  If not,
+	// TheSuperHackers @tweak Use all 16 bits, because large maps can need more than 16383 zones.
+	zoneStorageType m_zone;                   ///< Zone. Each zone is a set of adjacent terrain type.  If from & to in the same zone, you can successfully pathfind.  If not,
 	                                          /// you still may be able to if you can cross multiple terrain types.
-	UnsignedShort m_aircraftGoal : 1;         ///< This is an aircraft goal cell.
-	UnsignedShort m_pinched : 1;              ///< This cell is surrounded by obstacle cells.
 	UnsignedByte m_type : 4;                  ///< what type of cell terrain this is.
 	UnsignedByte m_flags : 4;                 ///< what type of units are in or moving through this cell.
 	UnsignedByte m_connectsToLayer : 4;       ///< This cell can pathfind onto this layer, if > LAYER_TOP.

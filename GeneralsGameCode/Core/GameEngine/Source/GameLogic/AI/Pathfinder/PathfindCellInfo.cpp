@@ -27,13 +27,17 @@ constexpr const UnsignedInt CELL_INFOS_TO_ALLOCATE = 30000;
 constexpr const UnsignedInt CELL_INFOS_TO_ALLOCATE = 60000;
 #endif
 
+// TheSuperHackers @feature Paths across large maps visit more cells, and fail when there are no infos left.
+constexpr const UnsignedInt CELL_INFOS_TO_ALLOCATE_LARGE_MAP = 120000;
+
+UnsignedInt PathfindCellInfo::s_infoCount = 0;
 PathfindCellInfo *PathfindCellInfo::s_infoArray = nullptr;
 PathfindCellInfo *PathfindCellInfo::s_firstFree = nullptr;
 
 #if RETAIL_COMPATIBLE_PATHFINDING
 void PathfindCellInfo::forceCleanPathFindCellInfos()
 {
-	for (Int i = 0; i < CELL_INFOS_TO_ALLOCATE - 1; i++) {
+	for (UnsignedInt i = 0; i < s_infoCount - 1; i++) {
 		s_infoArray[i].m_nextOpen = nullptr;
 		s_infoArray[i].m_prevOpen = nullptr;
 		s_infoArray[i].m_open = FALSE;
@@ -45,14 +49,19 @@ void PathfindCellInfo::forceCleanPathFindCellInfos()
 /**
  * Allocates a pool of pathfind cell infos.
  */
-void PathfindCellInfo::allocateCellInfos()
+void PathfindCellInfo::allocateCellInfos(Bool isLargeMap)
 {
+	const UnsignedInt infoCount = isLargeMap ? CELL_INFOS_TO_ALLOCATE_LARGE_MAP : CELL_INFOS_TO_ALLOCATE;
+	if (s_infoArray != nullptr && s_infoCount == infoCount) {
+		return;
+	}
 	releaseCellInfos();
-	s_infoArray = MSGNEW("PathfindCellInfo") PathfindCellInfo[CELL_INFOS_TO_ALLOCATE];	// pool[]ify
-	s_infoArray[CELL_INFOS_TO_ALLOCATE-1].m_pathParent = nullptr;
-	s_infoArray[CELL_INFOS_TO_ALLOCATE-1].m_isFree = true;
+	s_infoCount = infoCount;
+	s_infoArray = MSGNEW("PathfindCellInfo") PathfindCellInfo[s_infoCount];	// pool[]ify
+	s_infoArray[s_infoCount-1].m_pathParent = nullptr;
+	s_infoArray[s_infoCount-1].m_isFree = true;
 	s_firstFree = s_infoArray;
-	for (Int i=0; i<CELL_INFOS_TO_ALLOCATE-1; i++) {
+	for (UnsignedInt i=0; i<s_infoCount-1; i++) {
 		s_infoArray[i].m_pathParent = &s_infoArray[i+1];
 		s_infoArray[i].m_isFree = true;
 	}
@@ -72,7 +81,7 @@ void PathfindCellInfo::releaseCellInfos()
 		DEBUG_ASSERTCRASH(s_firstFree->m_isFree, ("Should be freed."));
 		s_firstFree = s_firstFree->m_pathParent;
 	}
-	DEBUG_ASSERTCRASH(count==CELL_INFOS_TO_ALLOCATE, ("Error - Allocated cellinfos."));
+	DEBUG_ASSERTCRASH(count==s_infoCount, ("Error - Allocated cellinfos."));
 	delete[] s_infoArray;
 	s_infoArray = nullptr;
 	s_firstFree = nullptr;

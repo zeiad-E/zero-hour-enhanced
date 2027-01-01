@@ -1355,6 +1355,12 @@ protected:
 				if (TheGameLODManager->isDebrisSkipped())
 					continue;
 
+				// TheSuperHackers @performance Skip debris in very large battles, because every piece is a full object.
+				// This depends on the object count and not on the frame rate, so that all clients stay in sync.
+				const UnsignedInt MAX_OBJECT_COUNT_FOR_DEBRIS = 3000;
+				if (TheGameLogic->getObjectCount() > MAX_OBJECT_COUNT_FOR_DEBRIS)
+					continue;
+
 				tmpl = debrisTemplate;
 			}
 			DEBUG_ASSERTCRASH(tmpl, ("Object %s not found",m_names[pick].str()));

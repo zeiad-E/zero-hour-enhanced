@@ -2150,9 +2150,12 @@ void W3DView::scrollBy( const Coord2D *delta )
 		world.Z = worldEnd.Z - worldStart.Z;
 
 		// scroll by delta
+		// TheSuperHackers @tweak Scrolls faster when zoomed out farther than the default camera height,
+		// so that crossing the screen takes the same time on every zoom level.
+		const Real zoomScale = m_maxHeightAboveGround > 0.0f ? std::max(1.0f, m_heightAboveGround / m_maxHeightAboveGround) : 1.0f;
 		Coord2D pos = getPosition2D();
-		pos.x += world.X;
-		pos.y += world.Y;
+		pos.x += world.X * zoomScale;
+		pos.y += world.Y * zoomScale;
 		//DEBUG_LOG(("Delta %.2f, %.2f", world.X, world.Z));
 		setPosition2D(pos);
 
@@ -3733,8 +3736,9 @@ bool W3DView::getDesiredTerrainDrawSize(ICoord2D &dimensions) const
 	}
 
 	const Real cameraPitch = asin(fabs(m_3DCamera->Get_Forward_Dir().Z));
+	const Bool isZoomedOutFar = m_heightAboveGround > m_maxHeightAboveGround;
 
-	if (cameraPitch > ViewDefaultLowPitchRadians || !m_isUserControlled)
+	if ((cameraPitch > ViewDefaultLowPitchRadians && !isZoomedOutFar) || !m_isUserControlled)
 	{
 		// TheSuperHackers @info The scripted camera always uses the regular draw sizes
 		// and uses terrain oversize if it needs to enlarge.
@@ -3744,6 +3748,7 @@ bool W3DView::getDesiredTerrainDrawSize(ICoord2D &dimensions) const
 	}
 
 	// TheSuperHackers @tweak xezon 31/12/2025 Increases visible terrain area when lowering the camera pitch.
+	// Also increases it when zooming out farther than the default camera height.
 	// Note: The default camera pitch in Generals was 37.5, which we prefer to keep the normal draw size for.
 	dimensions.x = WorldHeightMap::LOW_ANGLE_DRAW_WIDTH;
 	dimensions.y = WorldHeightMap::LOW_ANGLE_DRAW_HEIGHT;

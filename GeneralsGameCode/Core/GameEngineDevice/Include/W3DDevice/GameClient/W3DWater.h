@@ -107,6 +107,7 @@ public:
 	void ReleaseResources();	///< Release all dx8 resources so the device can be reset.
 	void ReAcquireResources();  ///< Reacquire all resources after device reset.
 	Real getWaterHeight(Real x, Real y);	///<return water height at given point - for use by WB.
+	void drawShoreFoam(Int polygonCount, Int vertexCount);	///<draws the shoreline tiles that are set as buffers again with moving foam
 	void setGridHeightClamps(Real minz, Real maxz);	///<set min/max height values alllowed in grid
 	void addVelocity( Real worldX, Real worldY, Real zVelocity, Real preferredHeight );	///< add velocity value
 	void changeGridHeight(Real x, Real y, Real delta);	///<change height of grid at world point including neighbors within falloff.
@@ -202,6 +203,12 @@ protected:
 	Int  m_gridCellsY;					///<number of cells along height
 
 	Real m_riverVOrigin;
+	DWORD m_reflectiveWaterShader;	///<D3D handle to pixel shader, 0 when reflective water is off or not supported
+	LPDIRECT3DTEXTURE8 m_waveTexture;	///<normals of small waves
+	LPDIRECT3DTEXTURE8 m_foamTexture;	///<where foam is between the shore and deeper water
+	LPDIRECT3DTEXTURE8 m_foamNoiseTexture;
+	LPDIRECT3DCUBETEXTURE8 m_skyTexture;	///<sky color in each direction, alpha is how strong the water reflects it
+	Real m_skyTextureLight[9];	///<the light that m_skyTexture was made for
 	TextureClass *m_whiteTexture;		///< a texture containing only white used for null pixel shader stages.
 	TextureClass *m_waterNoiseTexture;
 	DWORD	m_waterPixelShader;		///<D3D handle to pixel shader.
@@ -246,6 +253,11 @@ protected:
 	Bool getClippedWaterPlane(CameraClass *cam, AABoxClass *box);
 
 	void setupFlatWaterShader();
+	void initReflectiveWater();	///<create the textures and the shader of the reflective water
+	void releaseReflectiveWater();
+	void updateSkyReflection();	///<paint the sky and the sun that the water reflects, from the light of the map
+	void setupReflectiveWater();	///<replaces the states of setupFlatWaterShader()
+	void cleanupReflectiveWater();
 	void cleanupJbaWaterShader();
 
 	//Methods used for GeForce3 specific water

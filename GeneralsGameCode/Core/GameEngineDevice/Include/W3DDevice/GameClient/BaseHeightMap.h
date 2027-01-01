@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <vector>
 #include "WWLib/always.h"
 #include "WW3D2/rendobj.h"
 #include "WW3D2/w3d_file.h"
@@ -150,6 +151,7 @@ public:
 	void updateMacroTexture(AsciiString textureName);
 	void doTextures(Bool flag) {m_disableTextures = !flag;};
 	/// Update the diffuse value from static light info for one vertex.
+	void updateTerrainShadows(WorldHeightMap *pMap, Bool isNewMap);	///<calculates which ground is in the shadow of higher ground
 	void doTheLight(VERTEX_FORMAT *vb, const Vector3*light, Vector3*normal, RefRenderObjListIterator *pLightsIterator, UnsignedByte alpha);
 	void addScorch(Vector3 location, Real radius, Scorches type);
 	void addStaticScorch(Vector3 location, Real radius, Scorches type);
@@ -239,6 +241,15 @@ protected:
 	WorldHeightMap *m_map;
 	Bool m_useDepthFade;	///<fade terrain lighting under water
 	Bool m_updating;
+	struct TerrainShade
+	{
+		UnsignedByte sun;	///<how much of the sun reaches this vertex
+		UnsignedByte sky;	///<how open the ground is around this vertex, 128 is flat ground
+	};
+	std::vector<TerrainShade> m_terrainShade;	///<one for each height sample, empty when terrain shadows are off
+	Int m_terrainShadeWidth;
+	Int m_terrainShadeBorder;
+	UnsignedInt m_terrainShadeKey;	///<sun direction that the shadows were made for
 	Vector3 m_depthFade;	///<depth based fall off values for r,g,b
 	Bool m_disableTextures;
 	Bool m_needFullUpdate; ///< True if lighting changed, and we need to update all instead of what moved.

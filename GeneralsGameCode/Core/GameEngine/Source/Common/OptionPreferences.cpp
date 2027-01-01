@@ -651,6 +651,42 @@ Bool OptionPreferences::getUseHeatEffects()
 	return FALSE;
 }
 
+Bool OptionPreferences::getUseColorGrading()
+{
+	OptionPreferences::const_iterator it = find("UseColorGrading");
+	if (it == end())
+		return TheGlobalData->m_useColorGrading;
+
+	if (stricmp(it->second.str(), "yes") == 0) {
+		return TRUE;
+	}
+	return FALSE;
+}
+
+Bool OptionPreferences::getUseTerrainShadows()
+{
+	OptionPreferences::const_iterator it = find("UseTerrainShadows");
+	if (it == end())
+		return TheGlobalData->m_useTerrainShadows;
+
+	if (stricmp(it->second.str(), "yes") == 0) {
+		return TRUE;
+	}
+	return FALSE;
+}
+
+Bool OptionPreferences::getUseWaterReflections()
+{
+	OptionPreferences::const_iterator it = find("UseWaterReflections");
+	if (it == end())
+		return TheGlobalData->m_useWaterReflections;
+
+	if (stricmp(it->second.str(), "yes") == 0) {
+		return TRUE;
+	}
+	return FALSE;
+}
+
 Bool OptionPreferences::getDynamicLODEnabled()
 {
 	OptionPreferences::const_iterator it = find("DynamicLOD");

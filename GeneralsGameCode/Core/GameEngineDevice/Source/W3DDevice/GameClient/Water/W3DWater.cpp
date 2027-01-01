@@ -44,7 +44,10 @@
 #include "WW3D2/scene.h"
 #include "WW3D2/dx8wrapper.h"
 #include "WW3D2/Renderer.h"
+#include "d3dx8core.h"
 #include "d3dx8math.h"
+#include "d3dx8tex.h"
+#include <Utility/algorithm_adapter.h>
 #include "WWLib/simplevec.h"
 #include "WW3D2/mesh.h"
 #include "WW3D2/matinfo.h"
@@ -221,6 +224,11 @@ WaterRenderObjClass::WaterRenderObjClass()
 	m_waterNoiseTexture=nullptr;
 	m_waterPixelShader=0;		///<D3D handle to pixel shader.
 	m_trapezoidWaterPixelShader=0;		///<D3D handle to pixel shader.
+	m_reflectiveWaterShader=0;
+	m_waveTexture=nullptr;
+	m_foamTexture=nullptr;
+	m_foamNoiseTexture=nullptr;
+	m_skyTexture=nullptr;
 	m_waterSparklesTexture=nullptr;
 	m_riverXOffset=0;
 	m_riverYOffset=0;
@@ -552,6 +560,7 @@ void WaterRenderObjClass::ReleaseResources()
 		m_pDev->DeletePixelShader(m_trapezoidWaterPixelShader);
 
 	m_river.ReleaseResources();
+	releaseReflectiveWater();
 
 	m_dwWavePixelShader=0;
 	m_dwWaveVertexShader=0;
@@ -633,6 +642,7 @@ void WaterRenderObjClass::ReAcquireResources()
 		m_waterTrackSystem->ReAcquireResources();
 
 	m_river.ReAcquireResources();
+	initReflectiveWater();
 
 	if (W3DShaderManager::getChipset() >= DC_GENERIC_PIXEL_SHADER_1_1)
 	{
@@ -2232,6 +2242,323 @@ void WaterRenderObjClass::drawRiverWater(PolygonTrigger *pTrig)
 		m_drawingRiver = true;
 }
 
+//=============================================================================
+/*	TheSuperHackers @feature Reflective water: two layers of moving waves tilt the surface, the tilted surface reflects a
+	painted sky with the sun in it, and the shore gets moving foam. The depth of the water already sets its opacity. */
+//=============================================================================
+#define WAVE_TEXTURE_SIZE 256
+#define SKY_TEXTURE_SIZE 64
+#define WAVE_LENGTH_1 (1.0f/120.0f)	//texture repeats per world unit
+#define WAVE_LENGTH_2 (1.0f/47.0f)
+#define FOAM_LENGTH (1.0f/64.0f)
+#define WAVE_STEEPNESS 0.27f
+
+static const char ReflectiveWaterShader[] =
+	"ps.1.4\n"
+	"texld r1, t1\n"					// waves
+	"texld r2, t2\n"					// smaller waves
+	"texcrd r4.rgb, t4\n"				// from the eye to the water
+	"add r1.rgb, r1_bx2, r2_bx2\n"
+	"mul r1.rgb, r1, c1\n"				// steepness
+	"dp3_x2 r3.rgb, r1, r4\n"
+	"mad r5.rgb, -r3, r1, r4\n"			// reflected direction
+	"phase\n"
+	"texld r0, t0\n"					// water
+	"texld r3, t3\n"					// shroud
+	"texld r5, r5\n"					// sky
+	"mul r0, r0, v0\n"
+	"lrp r0.rgb, r5.a, r5, r0\n"
+	"mul r0.rgb, r0, r3\n";
+
+static UnsignedInt packColor(Real r, Real g, Real b, Real a)
+{
+	return REAL_TO_INT(255.0f*std::clamp(b, 0.0f, 1.0f)) | (REAL_TO_INT(255.0f*std::clamp(g, 0.0f, 1.0f)) << 8)
+		| (REAL_TO_INT(255.0f*std::clamp(r, 0.0f, 1.0f)) << 16) | (REAL_TO_INT(255.0f*std::clamp(a, 0.0f, 1.0f)) << 24);
+}
+
+void WaterRenderObjClass::initReflectiveWater()
+{
+	releaseReflectiveWater();
+	if (!TheGlobalData->m_useWaterReflections || W3DShaderManager::getChipset() < DC_GENERIC_PIXEL_SHADER_1_4)
+		return;
+
+	Bool ok = SUCCEEDED(m_pDev->CreateTexture(WAVE_TEXTURE_SIZE, WAVE_TEXTURE_SIZE, 0, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &m_waveTexture))
+		&& SUCCEEDED(m_pDev->CreateTexture(WAVE_TEXTURE_SIZE, WAVE_TEXTURE_SIZE, 0, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &m_foamNoiseTexture))
+		&& SUCCEEDED(m_pDev->CreateTexture(256, 1, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &m_foamTexture))
+		&& SUCCEEDED(m_pDev->CreateCubeTexture(SKY_TEXTURE_SIZE, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &m_skyTexture));
+
+	LPD3DXBUFFER compiled = nullptr;
+	ok = ok && SUCCEEDED(D3DXAssembleShader(ReflectiveWaterShader, strlen(ReflectiveWaterShader), 0, nullptr, &compiled, nullptr))
+		&& SUCCEEDED(m_pDev->CreatePixelShader((const DWORD *)compiled->GetBufferPointer(), &m_reflectiveWaterShader));
+	SAFE_RELEASE(compiled);
+
+	D3DLOCKED_RECT waves, noise, foam;
+	ok = ok && SUCCEEDED(m_waveTexture->LockRect(0, &waves, nullptr, 0));
+	ok = ok && SUCCEEDED(m_foamNoiseTexture->LockRect(0, &noise, nullptr, 0));
+	ok = ok && SUCCEEDED(m_foamTexture->LockRect(0, &foam, nullptr, 0));
+	if (!ok)
+	{
+		DEBUG_LOG(("WaterRenderObjClass::initReflectiveWater - not supported by this device"));
+		releaseReflectiveWater();
+		return;
+	}
+
+	// The waves are a sum of sines that fit into the texture a whole number of times. More of them run along one direction.
+	const Int WaveCount = 36;
+	Real waveX[WaveCount], waveY[WaveCount], waveSize[WaveCount], wavePhase[WaveCount];
+	UnsignedInt seed = 7;
+	Int i, x, y;
+	for (i=0; i<WaveCount; i++)
+	{
+		Real random[3];
+		for (Int k=0; k<3; k++)
+		{
+			seed = seed*1103515245 + 12345;	//own random numbers, the ones of the game must not be touched here
+			random[k] = ((seed >> 16) & 0x7fff) / 32768.0f;
+		}
+		const Real length = 2.0f + 20.0f*i/WaveCount;
+		const Real angle = 0.9f + (random[0] - 0.5f)*4.6f;
+		waveX[i] = floor(length*cos(angle) + 0.5f);
+		waveY[i] = floor(length*sin(angle) + 0.5f);
+		waveSize[i] = (0.5f + random[1]) / (1.0f + length*0.10f);
+		wavePhase[i] = random[2]*2.0f*PI;
+	}
+	for (y=0; y<WAVE_TEXTURE_SIZE; y++)
+	{
+		UnsignedInt *waveRow = (UnsignedInt *)((char *)waves.pBits + y*waves.Pitch);
+		UnsignedInt *noiseRow = (UnsignedInt *)((char *)noise.pBits + y*noise.Pitch);
+		for (x=0; x<WAVE_TEXTURE_SIZE; x++)
+		{
+			Real slopeX = 0.0f, slopeY = 0.0f, height = 0.0f;
+			for (i=0; i<WaveCount; i++)
+			{
+				const Real length = sqrt(waveX[i]*waveX[i] + waveY[i]*waveY[i]) + 0.01f;
+				const Real a = (waveX[i]*x + waveY[i]*y)*2.0f*PI/WAVE_TEXTURE_SIZE + wavePhase[i];
+				const Real slope = waveSize[i]*cos(a);
+				slopeX += slope*waveX[i]/length;
+				slopeY += slope*waveY[i]/length;
+				height += waveSize[i]*sin(a);
+			}
+			slopeX *= 0.20f;
+			slopeY *= 0.20f;
+			const Real n = 0.5f/sqrt(1.0f + slopeX*slopeX + slopeY*slopeY);
+			waveRow[x] = packColor(0.5f - slopeX*n, 0.5f - slopeY*n, 0.5f + n, 1.0f);
+			// foam lies in thin strings where the height is near its average
+			noiseRow[x] = packColor(1.0f, 1.0f, 1.0f, 1.0f - fabs(height)*1.0f);
+		}
+	}
+	for (x=0; x<256; x++)
+	{
+		// dense at the edge of the water, thin further in, and nothing on dry ground
+		const Real depth = x/255.0f;
+		const Real alpha = depth < 0.02f ? 0.0f : 0.85f*exp(-(depth-0.07f)*(depth-0.07f)/0.0016f) + 0.40f*exp(-(depth-0.24f)*(depth-0.24f)/0.0030f);
+		((UnsignedInt *)foam.pBits)[x] = packColor(1.0f, 1.0f, 1.0f, alpha);
+	}
+	m_foamTexture->UnlockRect(0);
+	m_foamNoiseTexture->UnlockRect(0);
+	m_waveTexture->UnlockRect(0);
+	D3DXFilterTexture(m_waveTexture, nullptr, 0, D3DX_FILTER_BOX);
+	D3DXFilterTexture(m_foamNoiseTexture, nullptr, 0, D3DX_FILTER_BOX);
+	memset(m_skyTextureLight, 0, sizeof(m_skyTextureLight));
+}
+
+void WaterRenderObjClass::releaseReflectiveWater()
+{
+	if (m_reflectiveWaterShader)
+		m_pDev->DeletePixelShader(m_reflectiveWaterShader);
+	m_reflectiveWaterShader = 0;
+	SAFE_RELEASE(m_waveTexture);
+	SAFE_RELEASE(m_foamTexture);
+	SAFE_RELEASE(m_foamNoiseTexture);
+	SAFE_RELEASE(m_skyTexture);
+}
+
+void WaterRenderObjClass::updateSkyReflection()
+{
+	const GlobalData *data = TheGlobalData;
+	const Real light[9] = {
+		data->m_terrainAmbient[0].red, data->m_terrainAmbient[0].green, data->m_terrainAmbient[0].blue,
+		data->m_terrainDiffuse[0].red, data->m_terrainDiffuse[0].green, data->m_terrainDiffuse[0].blue,
+		data->m_terrainLightPos[0].x, data->m_terrainLightPos[0].y, data->m_terrainLightPos[0].z };
+	if (memcmp(light, m_skyTextureLight, sizeof(light)) == 0)
+		return;
+	memcpy(m_skyTextureLight, light, sizeof(light));
+
+	const Real ambient = (light[0]+light[1]+light[2])/3.0f + 0.01f;
+	const Real sunlight = (light[3]+light[4]+light[5])/3.0f + 0.01f;
+	const Real clear = std::clamp((sunlight/ambient - 2.0f)/2.2f, 0.25f, 1.0f);	//little light from around the sun means a clear sky
+	const Real bright = std::clamp((sunlight+ambient)*1.05f, 0.15f, 1.0f);
+	const Vector3 tint(light[3]/sunlight, light[4]/sunlight, light[5]/sunlight);
+	Vector3 sun(-light[6], -light[7], -light[8]);
+	sun.Normalize();
+	const Vector3 top = (Vector3(0.20f, 0.40f, 0.72f)*clear + Vector3(0.52f, 0.55f, 0.58f)*(1.0f-clear))*bright;
+	const Vector3 low = (Vector3(0.56f, 0.70f, 0.82f)*clear + Vector3(0.72f, 0.74f, 0.76f)*(1.0f-clear))*bright;
+
+	for (Int face=0; face<6; face++)
+	{
+		D3DLOCKED_RECT rect;
+		if (FAILED(m_skyTexture->LockRect((D3DCUBEMAP_FACES)face, 0, &rect, nullptr, 0)))
+			return;
+		for (Int y=0; y<SKY_TEXTURE_SIZE; y++)
+		{
+			UnsignedInt *row = (UnsignedInt *)((char *)rect.pBits + y*rect.Pitch);
+			for (Int x=0; x<SKY_TEXTURE_SIZE; x++)
+			{
+				const Real s = (x+0.5f)*2.0f/SKY_TEXTURE_SIZE - 1.0f;
+				const Real t = (y+0.5f)*2.0f/SKY_TEXTURE_SIZE - 1.0f;
+				Vector3 dir;
+				switch (face)
+				{
+					case D3DCUBEMAP_FACE_POSITIVE_X: dir.Set(1.0f, -t, -s); break;
+					case D3DCUBEMAP_FACE_NEGATIVE_X: dir.Set(-1.0f, -t, s); break;
+					case D3DCUBEMAP_FACE_POSITIVE_Y: dir.Set(s, 1.0f, t); break;
+					case D3DCUBEMAP_FACE_NEGATIVE_Y: dir.Set(s, -1.0f, -t); break;
+					case D3DCUBEMAP_FACE_POSITIVE_Z: dir.Set(s, -t, 1.0f); break;
+					default: dir.Set(-s, -t, -1.0f); break;
+				}
+				dir.Normalize();
+				const Real up = std::clamp(dir.Z, 0.0f, 1.0f);
+				const Real flat = (1.0f-up)*(1.0f-up);
+				Vector3 color = low*flat + top*(1.0f-flat);
+				Real strength = 0.16f + 0.55f*flat*(1.0f-up);
+				const Real toSun = std::max(Vector3::Dot_Product(dir, sun), 0.0f);
+				const Real disk = 0.36f*std::clamp((toSun - 0.955f)/0.043f, 0.0f, 1.0f)*clear;
+				const Real halo = (0.45f*pow(toSun, 90.0f) + 0.07f*pow(toSun, 9.0f))*clear;
+				color += tint*(halo*1.2f + disk*0.9f);
+				strength += halo*0.6f + disk;
+				row[x] = packColor(color.X, color.Y, color.Z, strength);
+			}
+		}
+		m_skyTexture->UnlockRect((D3DCUBEMAP_FACES)face, 0);
+	}
+}
+
+void WaterRenderObjClass::setupReflectiveWater()
+{
+	updateSkyReflection();
+
+	D3DXMATRIX view, eye, matrix;
+	float det;
+	DX8Wrapper::_Get_DX8_Transform(D3DTS_VIEW, view);
+	D3DXMatrixInverse(&eye, &det, &view);
+	for (Int i=1; i<=2; i++)
+	{
+		const Real scale = i == 1 ? WAVE_LENGTH_1 : WAVE_LENGTH_2;
+		D3DXMatrixScaling(&matrix, scale, scale, 1.0f);
+		matrix = eye*matrix;
+		matrix._41 += m_riverVOrigin*(i == 1 ? 0.45f : -0.55f);
+		matrix._42 += m_riverVOrigin*(i == 1 ? 0.30f : 0.80f);
+		m_pDev->SetTransform((D3DTRANSFORMSTATETYPE)(D3DTS_TEXTURE0+i), &matrix);
+		m_pDev->SetTexture(i, m_waveTexture);
+		m_pDev->SetTextureStageState(i, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_CAMERASPACEPOSITION | i);
+		m_pDev->SetTextureStageState(i, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_COUNT2);
+		m_pDev->SetTextureStageState(i, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
+		m_pDev->SetTextureStageState(i, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
+		m_pDev->SetTextureStageState(i, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+	}
+
+	// from the eye to the water, in world directions
+	eye._41 = eye._42 = eye._43 = 0.0f;
+	D3DXMatrixScaling(&matrix, 1.0f/400.0f, 1.0f/400.0f, 1.0f/400.0f);
+	matrix = eye*matrix;
+	m_pDev->SetTransform(D3DTS_TEXTURE4, &matrix);
+	m_pDev->SetTextureStageState(4, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_CAMERASPACEPOSITION | 4);
+	m_pDev->SetTextureStageState(4, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_COUNT3);
+
+	m_pDev->SetTexture(5, m_skyTexture);
+	m_pDev->SetTextureStageState(5, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+	m_pDev->SetTextureStageState(5, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+	m_pDev->SetTextureStageState(5, D3DTSS_MIPFILTER, D3DTEXF_NONE);
+
+	m_pDev->SetPixelShaderConstant(1, D3DXVECTOR4(WAVE_STEEPNESS, WAVE_STEEPNESS, 0.5f, 1.0f), 1);
+	m_pDev->SetPixelShader(m_reflectiveWaterShader);
+}
+
+void WaterRenderObjClass::cleanupReflectiveWater()
+{
+	m_pDev->SetPixelShader(0);
+	for (Int i=1; i<=5; i++)
+	{
+		if (i == 3)
+			continue;	//the shroud resets itself
+		m_pDev->SetTexture(i, nullptr);
+		m_pDev->SetTextureStageState(i, D3DTSS_TEXCOORDINDEX, i);
+		m_pDev->SetTextureStageState(i, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
+	}
+}
+
+void WaterRenderObjClass::drawShoreFoam(Int polygonCount, Int vertexCount)
+{
+	if (!m_reflectiveWaterShader || TheWaterTransparency->m_standingWaterColor.red == 0.0f)
+		return;
+
+	static const D3DRENDERSTATETYPE states[] = { D3DRS_COLORWRITEENABLE, D3DRS_ALPHABLENDENABLE, D3DRS_SRCBLEND, D3DRS_DESTBLEND, D3DRS_ZWRITEENABLE, D3DRS_TEXTUREFACTOR };
+	static const D3DTEXTURESTAGESTATETYPE stageStates[] = { D3DTSS_COLOROP, D3DTSS_COLORARG1, D3DTSS_ALPHAOP, D3DTSS_ALPHAARG1, D3DTSS_ALPHAARG2, D3DTSS_TEXCOORDINDEX,
+		D3DTSS_TEXTURETRANSFORMFLAGS, D3DTSS_ADDRESSU, D3DTSS_ADDRESSV, D3DTSS_MINFILTER, D3DTSS_MAGFILTER, D3DTSS_MIPFILTER };
+	DWORD oldStates[ARRAY_SIZE(states)], oldStageStates[3][ARRAY_SIZE(stageStates)];
+	IDirect3DBaseTexture8 *oldTextures[2];
+	D3DXMATRIX oldTransforms[2], matrix;
+	Int i, k;
+	for (i=0; i<ARRAY_SIZE(states); i++)
+		m_pDev->GetRenderState(states[i], &oldStates[i]);
+	for (k=0; k<3; k++)
+		for (i=0; i<ARRAY_SIZE(stageStates); i++)
+			m_pDev->GetTextureStageState(k, stageStates[i], &oldStageStates[k][i]);
+	for (k=0; k<2; k++)
+	{
+		m_pDev->GetTexture(k, &oldTextures[k]);
+		m_pDev->GetTransform((D3DTRANSFORMSTATETYPE)(D3DTS_TEXTURE0+k), &oldTransforms[k]);
+	}
+
+	Vector3 light(TheGlobalData->m_terrainAmbient[0].red, TheGlobalData->m_terrainAmbient[0].green, TheGlobalData->m_terrainAmbient[0].blue);
+	light += Vector3(TheGlobalData->m_terrainDiffuse[0].red, TheGlobalData->m_terrainDiffuse[0].green, TheGlobalData->m_terrainDiffuse[0].blue)*0.7f;
+	m_pDev->SetRenderState(D3DRS_TEXTUREFACTOR, packColor(light.X, light.Y, light.Z, 1.0f));
+	m_pDev->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
+	m_pDev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+	m_pDev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+	m_pDev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+	m_pDev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+	for (k=0; k<2; k++)
+	{
+		m_pDev->SetTexture(k, k ? m_foamNoiseTexture : m_foamTexture);
+		m_pDev->SetTextureStageState(k, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+		m_pDev->SetTextureStageState(k, D3DTSS_COLORARG1, D3DTA_TFACTOR);
+		m_pDev->SetTextureStageState(k, D3DTSS_ALPHAOP, k ? D3DTOP_MODULATE : D3DTOP_SELECTARG1);
+		m_pDev->SetTextureStageState(k, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+		m_pDev->SetTextureStageState(k, D3DTSS_ALPHAARG2, D3DTA_CURRENT);
+		m_pDev->SetTextureStageState(k, D3DTSS_TEXCOORDINDEX, k);
+		m_pDev->SetTextureStageState(k, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_COUNT2);
+		m_pDev->SetTextureStageState(k, D3DTSS_ADDRESSU, k ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP);
+		m_pDev->SetTextureStageState(k, D3DTSS_ADDRESSV, k ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP);
+		m_pDev->SetTextureStageState(k, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+		m_pDev->SetTextureStageState(k, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+		m_pDev->SetTextureStageState(k, D3DTSS_MIPFILTER, k ? D3DTEXF_LINEAR : D3DTEXF_NONE);
+		// the band moves in and out with the waves, the strings drift along
+		D3DXMatrixIdentity(&matrix);
+		matrix._31 = k ? m_riverVOrigin*0.35f : 0.035f*sin(m_riverVOrigin*18.0f);
+		matrix._32 = k ? m_riverVOrigin*0.25f : 0.0f;
+		if (k)
+			matrix._11 = matrix._22 = FOAM_LENGTH;
+		m_pDev->SetTransform((D3DTRANSFORMSTATETYPE)(D3DTS_TEXTURE0+k), &matrix);
+	}
+	m_pDev->SetTextureStageState(2, D3DTSS_COLOROP, D3DTOP_DISABLE);
+	m_pDev->SetTextureStageState(2, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
+
+	Renderer::Draw_Triangles(0, polygonCount, 0, vertexCount);
+
+	for (i=0; i<ARRAY_SIZE(states); i++)
+		m_pDev->SetRenderState(states[i], oldStates[i]);
+	for (k=0; k<3; k++)
+		for (i=0; i<ARRAY_SIZE(stageStates); i++)
+			m_pDev->SetTextureStageState(k, stageStates[i], oldStageStates[k][i]);
+	for (k=0; k<2; k++)
+	{
+		m_pDev->SetTexture(k, oldTextures[k]);
+		SAFE_RELEASE(oldTextures[k]);
+		m_pDev->SetTransform((D3DTRANSFORMSTATETYPE)(D3DTS_TEXTURE0+k), &oldTransforms[k]);
+	}
+}
+
 void WaterRenderObjClass::setupFlatWaterShader()
 {
 	TextureClass *texture = m_river.getTexture();
@@ -2552,6 +2879,11 @@ void WaterRenderObjClass::drawTrapezoidWater(Vector3 points[4])
 	Renderer::Set_Vertex_Buffer(vb_access);
 
 	setupFlatWaterShader();// lorenzen sez use the alpha shader
+	// water that is not lit gives light itself, for example lava, so it has no reflections
+	const Bool isReflective = m_reflectiveWaterShader && m_trapezoidWaterPixelShader && !TheWaterTransparency->m_additiveBlend
+		&& (TheWaterTransparency->m_standingWaterColor.red != 0.0f || TheWaterTransparency->m_standingWaterColor.green != 0.0f || TheWaterTransparency->m_standingWaterColor.blue != 0.0f);
+	if (isReflective)
+		setupReflectiveWater();
 
 	//If video card supports it and it's enabled, feather the water edge using destination alpha
 	if (Renderer::Get_Back_Buffer_Format() == WW3D_FORMAT_A8R8G8B8 && TheGlobalData->m_showSoftWaterEdge && TheWaterTransparency->m_transparentWaterDepth !=0)
@@ -2590,6 +2922,8 @@ void WaterRenderObjClass::drawTrapezoidWater(Vector3 points[4])
 	}
 
 	if (m_river.hasPixelShader()) DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(0);
+	if (isReflective)
+		cleanupReflectiveWater();
 	//Restore alpha blend to default values since we may have changed them to feather edges.
 	if (!TheWaterTransparency->m_additiveBlend)
 	{	Renderer::Set_Blend_Factors(RenderBlend_SrcAlpha, RenderBlend_InvSrcAlpha);

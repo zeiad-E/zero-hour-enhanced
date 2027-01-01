@@ -632,6 +632,9 @@ GlobalData::GlobalData()
 	m_useTreeSway = TRUE;
 	m_useDrawModuleLOD = FALSE;
 	m_useHeatEffects = TRUE;
+	m_useColorGrading = FALSE;
+	m_useWaterReflections = FALSE;
+	m_useTerrainShadows = FALSE;
 	m_useFpsLimit = FALSE;
 	m_dumpAssetUsage = FALSE;
 	m_framesPerSecondLimit = 0;
@@ -1225,6 +1228,9 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 	TheWritableGlobalData->m_gameWindowTransitionSpeedMultiplier = optionPref.getGameWindowTransitionSpeedMultiplier();
 
 	TheWritableGlobalData->m_antiAliasLevel = optionPref.getAntiAliasing();
+	TheWritableGlobalData->m_useColorGrading = optionPref.getUseColorGrading();
+	TheWritableGlobalData->m_useWaterReflections = optionPref.getUseWaterReflections();
+	TheWritableGlobalData->m_useTerrainShadows = optionPref.getUseTerrainShadows();
 	TheWritableGlobalData->m_textureFilteringMode = optionPref.getTextureFilterMode();
 	TheWritableGlobalData->m_textureAnisotropyLevel = optionPref.getTextureAnisotropyLevel();
 

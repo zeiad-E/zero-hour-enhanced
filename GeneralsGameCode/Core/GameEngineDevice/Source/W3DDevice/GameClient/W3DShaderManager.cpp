@@ -71,6 +71,7 @@
 #include "GameLogic/GameLogic.h"
 #include "Common/GlobalData.h"
 #include "Common/GameLOD.h"
+#include "d3dx8core.h"
 #include "d3dx8tex.h"
 #include "WW3D2/dx8caps.h"
 
@@ -132,11 +133,295 @@ protected:
 
 ScreenDefaultFilter screenDefaultFilter;
 
+// TheSuperHackers @feature Colour grading with a soft glow for the 3D view, enabled with UseColorGrading in the options.
+// The finished frame is copied from the back buffer, which also works with antialiasing, and drawn back through pixel
+// shaders. The user interface is drawn later and keeps its colours.
+class ScreenColorGradeFilter : public W3DFilterInterface
+{
+public:
+	ScreenColorGradeFilter();
+	virtual Int init() override;			///<perform any one time initialization and validation
+	virtual Int shutdown() override;		///<release resources used by shader
+	virtual Bool preRender(Bool &skipRender, CustomScenePassModes &scenePassMode) override; ///< Set up at start of render.  Only applies to screen filter shaders.
+	virtual Bool postRender(FilterModes mode, Coord2D &scrollDelta,Bool &doExtraRender) override; ///< Called after render.  Only applies to screen filter shaders.
+	virtual Bool setup(FilterModes mode) override {return true;} ///< Called when the filter is started, one time before the first prerender.
+protected:
+	virtual Int set(FilterModes mode) override;		///<setup shader for the specified rendering pass.
+	virtual void reset() override;		///<do any custom resetting necessary to bring W3D in sync.
+private:
+	enum { PASS_BRIGHT, PASS_BLUR, PASS_GRADE, PASS_COUNT };
+	enum { MAX_TAPS = 5, GLOW_SCALE = 4, GLOW_BLURS = 2 };
+	void drawPass(Int pass, IDirect3DTexture8 *source, IDirect3DTexture8 *glow, Int width, Int height, Real stepU, Real stepV);
+
+	IDirect3DTexture8 *m_frame;		///<copy of the finished frame
+	IDirect3DTexture8 *m_glow[2];	///<bright parts of the frame at a smaller size, blurred back and forth
+	DWORD m_shaders[PASS_COUNT];
+	DWORD m_stateBlock;		///<all render states, so that W3D does not see our changes
+	Int m_width;
+	Int m_height;
+};
+
+ScreenColorGradeFilter screenColorGradeFilter;
+
+static const char *const ColorGradeShaders[] =
+{
+	// Average of 4 samples, only the bright parts are kept.
+	"ps.1.4\n"
+	"def c0, 0.30, 0.59, 0.11, 0.0\n"
+	"def c1, 0.25, 0.25, 0.25, 0.25\n"
+	"def c2, 0.55, 0.55, 0.55, 0.55\n"	// brightness where the glow starts
+	"def c3, 0.83, 0.83, 0.83, 0.83\n"
+	"texld r0, t0\n"
+	"texld r1, t1\n"
+	"texld r2, t2\n"
+	"texld r3, t3\n"
+	"add r0, r0, r1\n"
+	"add r0, r0, r2\n"
+	"add r0, r0, r3\n"
+	"mul r0, r0, c1\n"
+	"dp3 r1, r0, c0\n"
+	"sub r1, r1, c2\n"
+	"mul_x4_sat r1, r1, c3\n"
+	"mul r0, r0, r1\n",
+
+	// Gaussian blur in one direction.
+	"ps.1.4\n"
+	"def c0, 0.2270, 0.2270, 0.2270, 0.2270\n"
+	"def c1, 0.3162, 0.3162, 0.3162, 0.3162\n"
+	"def c2, 0.0703, 0.0703, 0.0703, 0.0703\n"
+	"texld r0, t0\n"
+	"texld r1, t1\n"
+	"texld r2, t2\n"
+	"texld r3, t3\n"
+	"texld r4, t4\n"
+	"mul r0, r0, c0\n"
+	"mad r0, r1, c1, r0\n"
+	"mad r0, r2, c1, r0\n"
+	"mad r0, r3, c2, r0\n"
+	"mad r0, r4, c2, r0\n",
+
+	// Glow, exposure, saturation, cool shadows with warm lights, and a soft contrast curve.
+	"ps.1.4\n"
+	"def c0, 0.30, 0.59, 0.11, 0.0\n"
+	"def c1, -0.05, 0.00, 0.10, 0.0\n"	// colour of the shadows
+	"def c2, 0.00, 0.01, 0.01, 0.0\n"	// colour of the lights
+	"def c3, 0.02, 0.02, 0.02, 0.0\n"	// saturation
+	"def c4, 0.35, 0.35, 0.35, 0.0\n"	// glow
+	"def c5, 0.08, 0.08, 0.08, 0.0\n"	// exposure
+	"def c6, 0.18, 0.18, 0.18, 1.0\n"	// contrast
+	"texld r0, t0\n"
+	"texld r1, t1\n"
+	"mad r0.rgb, r1, c4, r0\n"
+	"mad r0.rgb, r0, c5, r0\n"
+	"dp3_sat r2.rgb, r0, c0\n"
+	"sub r3.rgb, r0, r2\n"
+	"mad r0.rgb, r3, c3, r0\n"
+	"lrp r3.rgb, r2, c2, c1\n"
+	"mad_sat r0.rgb, r0, r3, r0\n"
+	"phase\n"
+	"mul r1.rgb, r0, 1-r0\n"
+	"mul r1.rgb, r1, r0_bx2\n"
+	"mad_sat r0.rgb, r1, c6, r0\n"
+	"+mov r0.a, c6.a\n",
+};
+
+ScreenColorGradeFilter::ScreenColorGradeFilter()
+{
+	m_frame = nullptr;
+	m_glow[0] = m_glow[1] = nullptr;
+	for (Int i=0; i<PASS_COUNT; i++)
+		m_shaders[i] = 0;
+	m_stateBlock = 0;
+	m_width = m_height = 0;
+}
+
+Int ScreenColorGradeFilter::init()
+{
+	shutdown();
+
+	if (!TheGlobalData || !TheGlobalData->m_useColorGrading || W3DShaderManager::getChipset() < DC_GENERIC_PIXEL_SHADER_1_4)
+		return FALSE;
+
+	LPDIRECT3DDEVICE8 pDev=DX8Wrapper::_Get_D3D_Device8();
+	IDirect3DSurface8 *target = nullptr;
+	if (FAILED(pDev->GetRenderTarget(&target)))
+		return FALSE;
+	D3DSURFACE_DESC desc;
+	target->GetDesc(&desc);
+	target->Release();
+	m_width = desc.Width;
+	m_height = desc.Height;
+
+	Bool ok = SUCCEEDED(pDev->CreateTexture(m_width, m_height, 1, D3DUSAGE_RENDERTARGET, desc.Format, D3DPOOL_DEFAULT, &m_frame));
+	Int i;
+	for (i=0; i<2 && ok; i++)
+		ok = SUCCEEDED(pDev->CreateTexture(m_width/GLOW_SCALE, m_height/GLOW_SCALE, 1, D3DUSAGE_RENDERTARGET, desc.Format, D3DPOOL_DEFAULT, &m_glow[i]));
+	for (i=0; i<PASS_COUNT && ok; i++)
+	{
+		LPD3DXBUFFER compiled = nullptr;
+		ok = SUCCEEDED(D3DXAssembleShader(ColorGradeShaders[i], strlen(ColorGradeShaders[i]), 0, nullptr, &compiled, nullptr))
+			&& SUCCEEDED(pDev->CreatePixelShader((const DWORD *)compiled->GetBufferPointer(), &m_shaders[i]));
+		SAFE_RELEASE(compiled);
+	}
+	if (ok)
+		ok = SUCCEEDED(pDev->CreateStateBlock(D3DSBT_ALL, &m_stateBlock));
+
+	if (!ok)
+	{
+		DEBUG_LOG(("ScreenColorGradeFilter::init - not supported by this device"));
+		shutdown();
+		return FALSE;
+	}
+
+	W3DFilters[FT_VIEW_DEFAULT]=&screenColorGradeFilter;
+	return TRUE;
+}
+
+Int ScreenColorGradeFilter::shutdown()
+{
+	LPDIRECT3DDEVICE8 pDev=DX8Wrapper::_Get_D3D_Device8();
+	SAFE_RELEASE(m_frame);
+	SAFE_RELEASE(m_glow[0]);
+	SAFE_RELEASE(m_glow[1]);
+	for (Int i=0; i<PASS_COUNT; i++)
+	{
+		if (m_shaders[i] && pDev)
+			pDev->DeletePixelShader(m_shaders[i]);
+		m_shaders[i] = 0;
+	}
+	if (m_stateBlock && pDev)
+		pDev->DeleteStateBlock(m_stateBlock);
+	m_stateBlock = 0;
+	return TRUE;
+}
+
+Bool ScreenColorGradeFilter::preRender(Bool &skipRender, CustomScenePassModes &scenePassMode)
+{
+	skipRender = false;
+	return m_frame != nullptr;	//the scene is drawn into the back buffer as usual
+}
+
+Bool ScreenColorGradeFilter::postRender(FilterModes mode, Coord2D &scrollDelta,Bool &doExtraRender)
+{
+	LPDIRECT3DDEVICE8 pDev=DX8Wrapper::_Get_D3D_Device8();
+	IDirect3DSurface8 *target = nullptr;
+	IDirect3DSurface8 *depth = nullptr;
+	IDirect3DSurface8 *frame = nullptr;
+	D3DVIEWPORT8 viewport;
+
+	if (FAILED(pDev->GetRenderTarget(&target)))
+		return false;
+	pDev->GetDepthStencilSurface(&depth);
+	pDev->GetViewport(&viewport);
+	m_frame->GetSurfaceLevel(0, &frame);
+	HRESULT hr = pDev->CopyRects(target, nullptr, 0, frame, nullptr);
+	frame->Release();
+
+	if (SUCCEEDED(hr))
+	{
+		set(mode);
+
+		const Int glowWidth = m_width/GLOW_SCALE;
+		const Int glowHeight = m_height/GLOW_SCALE;
+		for (Int i=0; i<=GLOW_BLURS*2; i++)
+		{
+			IDirect3DSurface8 *surface = nullptr;
+			m_glow[i&1]->GetSurfaceLevel(0, &surface);
+			for (Int stage=0; stage<MAX_TAPS; stage++)
+				pDev->SetTexture(stage, nullptr);	//a texture must not be read while it is drawn to
+			pDev->SetRenderTarget(surface, nullptr);
+			surface->Release();
+			if (i == 0)
+				drawPass(PASS_BRIGHT, m_frame, nullptr, glowWidth, glowHeight, 1.0f/m_width, 1.0f/m_height);
+			else
+				drawPass(PASS_BLUR, m_glow[(i&1)^1], nullptr, glowWidth, glowHeight, (i&1) ? 1.0f/glowWidth : 0.0f, (i&1) ? 0.0f : 1.0f/glowHeight);
+		}
+
+		pDev->SetRenderTarget(target, depth);
+		pDev->SetViewport(&viewport);
+		drawPass(PASS_GRADE, m_frame, m_glow[0], m_width, m_height, 0.0f, 0.0f);
+
+		reset();
+	}
+
+	target->Release();
+	SAFE_RELEASE(depth);
+	return SUCCEEDED(hr);
+}
+
+/** Draws the source over the whole render target. Each pass reads it with its own set of sample positions. */
+void ScreenColorGradeFilter::drawPass(Int pass, IDirect3DTexture8 *source, IDirect3DTexture8 *glow, Int width, Int height, Real stepU, Real stepV)
+{
+	static const Real taps[PASS_COUNT][MAX_TAPS][2] =
+	{
+		{ {-1.0f,-1.0f}, {1.0f,-1.0f}, {-1.0f,1.0f}, {1.0f,1.0f}, {0.0f,0.0f} },
+		{ {0.0f,0.0f}, {1.3846f,1.3846f}, {-1.3846f,-1.3846f}, {3.2308f,3.2308f}, {-3.2308f,-3.2308f} },
+		{ {0.0f,0.0f}, {0.0f,0.0f}, {0.0f,0.0f}, {0.0f,0.0f}, {0.0f,0.0f} },
+	};
+	struct Vertex
+	{
+		D3DXVECTOR4 p;
+		Real uv[MAX_TAPS][2];
+	} v[4];
+
+	LPDIRECT3DDEVICE8 pDev=DX8Wrapper::_Get_D3D_Device8();
+	Int i;
+	for (i=0; i<MAX_TAPS; i++)
+		pDev->SetTexture(i, (glow && i == 1) ? glow : source);
+	for (i=0; i<4; i++)
+	{
+		const Real x = (Real)(i&1);
+		const Real y = (Real)(i>>1);
+		v[i].p = D3DXVECTOR4(x*width-0.5f, y*height-0.5f, 0.0f, 1.0f);
+		for (Int t=0; t<MAX_TAPS; t++)
+		{
+			v[i].uv[t][0] = x + taps[pass][t][0]*stepU;
+			v[i].uv[t][1] = y + taps[pass][t][1]*stepV;
+		}
+	}
+	pDev->SetPixelShader(m_shaders[pass]);
+	pDev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(Vertex));
+}
+
+Int ScreenColorGradeFilter::set(FilterModes mode)
+{
+	LPDIRECT3DDEVICE8 pDev=DX8Wrapper::_Get_D3D_Device8();
+	pDev->CaptureStateBlock(m_stateBlock);
+
+	pDev->SetRenderState(D3DRS_ZENABLE, FALSE);
+	pDev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+	pDev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+	pDev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+	pDev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+	pDev->SetRenderState(D3DRS_FOGENABLE, FALSE);
+	pDev->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+	pDev->SetRenderState(D3DRS_FILLMODE, D3DFILL_SOLID);
+	pDev->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED|D3DCOLORWRITEENABLE_GREEN|D3DCOLORWRITEENABLE_BLUE);
+	for (Int i=0; i<MAX_TAPS; i++)
+	{
+		pDev->SetTextureStageState(i, D3DTSS_TEXCOORDINDEX, i);
+		pDev->SetTextureStageState(i, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
+		pDev->SetTextureStageState(i, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
+		pDev->SetTextureStageState(i, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
+		pDev->SetTextureStageState(i, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+		pDev->SetTextureStageState(i, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+		pDev->SetTextureStageState(i, D3DTSS_MIPFILTER, D3DTEXF_NONE);
+	}
+	pDev->SetVertexShader(D3DFVF_XYZRHW | D3DFVF_TEX5);
+	return true;
+}
+
+void ScreenColorGradeFilter::reset()
+{
+	DX8Wrapper::_Get_D3D_Device8()->ApplyStateBlock(m_stateBlock);
+}
+
 ///Default filter that just renders screen to off-screen texture and then copies it the the screen.
 ///Useful because we added some full-time unit effects (microwave tank smudge) to Generals MD that need access
 ///to the background as a texture.  This filter makes that texture always available for these effects.
 W3DFilterInterface *ScreenDefaultFilterList[]=
 {
+	&screenColorGradeFilter,	//only when it is turned on in the options
 	&screenDefaultFilter,
 	nullptr
 };
