@@ -35,3 +35,4 @@
 *.obj
 __pycache__/
 /.engine-upstream.git/
+/docs/plan/plan.html

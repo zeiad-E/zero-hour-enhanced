@@ -7,6 +7,8 @@ faster path search, and later new buildings, weapons and countries. It must stay
 
 ![USA vehicles, original on the left and new on the right](docs/look-proposals/9-us-before-after.png)
 
+The roadmap (Arabic): [docs/PLAN.md](docs/PLAN.md), with pictures in [Zero-Hour-Plan.pdf](docs/plan/Zero-Hour-Plan.pdf).
+
 ## What is here
 
 | Folder | Contents |
