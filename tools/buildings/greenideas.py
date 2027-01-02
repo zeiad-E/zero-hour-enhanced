@@ -52,9 +52,27 @@ def ch_solar_b(s):
     for k,(y0,y1) in enumerate(((-17,-6),(-6,5),(5,17))): s.box(-21,21,y0,y1,-1,1.5+k*5,STONE,(182,172,150)); s.box(-21,21,y0-.01,y0+.6,.4+k*5,1.5+k*5,RED)
     for k,y in enumerate((-15.5,-4.5,6.5)): [panel(s,x,y,2.6+k*5,17,9.5,(38,58,104),(206,166,70),.5) for x in (-7,11.5)]
     s.box(-21,-16.6,-17,17,-1,15.5,WALLC,(150,142,124)); s.box(-16.6,21,14.8,17,-1,15.5,WALLC,(150,142,124)); [s.box(*q,y,y+2,15.5,17.4,WALLC) for y in range(-17,16,4) for q in ((-21,-19.6),(-18,-16.6))]; [s.box(x,x+2,15.6,17,15.5,17.4,WALLC) for x in range(-14,20,4)]; s.box(-22,-15.6,10.6,18,-1,21,WALLC); s.front(-20,-17.6,10.6,16.5,19.5,RED); s.side(-15.6,13,15.6,16.5,19.5,RED); s.gable(-22,-15.6,10.6,18,21,4,TILE_,'y',e=1.6,hip=2,curl=.8)
-S4=dict(us=((us_wind_a,'Wind A'),(us_wind_b,'Wind B'),(us_solar_a,'Solar A'),(us_solar_b,'Solar B')),china=((ch_wind_a,'Wind A'),(ch_wind_b,'Wind B'),(ch_solar_a,'Solar A'),(ch_solar_b,'Solar B')))
+def us_wind(s,h=90):
+    """chosen form: tall, the mast stands straight in the ground"""
+    s.cyl(0,0,3.5,0,h*.4,WHITE,r1=2.8); s.cyl(0,0,2.85,h*.4,h*.4+5,BLUE,r1=2.7); s.cyl(0,0,2.7,h*.4+5,h-2,WHITE,r1=1.6); rotor(s,0,0,h,31,WHITE,BLUE,FRAME); s.front(-1.3,1.3,-3.5,0,6,DARK)
+LAC,LAC2=(176,44,34),(120,34,28)
+def strut(s,a,b,w,c): a,b=V(*a),V(*b); s.solid([a+V(u*w,v*w,0) for u,v in ((-1,-1),(1,-1),(1,1),(-1,1))],[b+V(u*w,v*w,0) for u,v in ((-1,-1),(1,-1),(1,1),(-1,1))],c)
+def ch_lattice(s,roofs=1,h=86,n=6):
+    """like a telephone mast: four legs, rings and crosses between them; gold joints, a small tiled roof under the fan"""
+    f=lambda z:8.2-5.9*(z/h)**.8; Z=[h*(1-(1-k/n)**1.18) for k in range(n+1)]; C=lambda z:[(f(z)*i,f(z)*j,z) for i,j in ((-1,-1),(1,-1),(1,1),(-1,1))]
+    for z0,z1 in zip(Z,Z[1:]):
+        A,B=C(z0),C(z1)
+        for i in range(4): k=(i+1)%4; strut(s,A[i],B[i],.75,LAC); s.line(A[i],B[k],LAC2,4); s.line(A[k],B[i],LAC2,4); s.line(B[i],B[k],LAC,5); s.box(B[i][0]-1.1,B[i][0]+1.1,B[i][1]-1.1,B[i][1]+1.1,z1-.9,z1+.9,GOLD)
+    for z in [h-.5]+([Z[3]-.5] if roofs>1 else []): w=f(z)+1.2; s.box(-w,w,-w,w,z,z+1.2,GOLD); s.solid([(a*(w+2.6),b*(w+2.6),z+1.9) for a,b in ((-1,-1),(1,-1),(1,1),(-1,1))],[(a*(1.6 if z>h-1 else f(z)),b*(1.6 if z>h-1 else f(z)),z+4.6) for a,b in ((-1,-1),(1,-1),(1,1),(-1,1))],TILE_)
+    s.cyl(0,0,1.6,h+4,h+7,LAC); rotor(s,0,0,h+9,31,(226,222,210),RED,GOLD,.9)
+def ch_lattice2(s): ch_lattice(s,2)
+S4=dict(wind=((us_wind,'USA  Wind'),(ch_lattice,'China  1'),(ch_lattice2,'China  2')),us=((us_wind_a,'Wind A'),(us_wind_b,'Wind B'),(us_solar_a,'Solar A'),(us_solar_b,'Solar B')),china=((ch_wind_a,'Wind A'),(ch_wind_b,'Wind B'),(ch_solar_a,'Solar A'),(ch_solar_b,'Solar B')))
 if __name__=='__main__':
     for k in sys.argv[1:]:
+        if k=='wind':
+            W,HH=520,820; F=ImageFont.truetype('arialbd.ttf',30); S=Image.new('RGB',(3*W+16,HH),(24,24,24))
+            for i,(f,t) in enumerate(S4[k]): s=Sketch(); f(s); p=s.picture(W,HH,6.6,(0,0,50),(184,166,138)); d=ImageDraw.Draw(p); d.rectangle((0,0,d.textlength(t,F)+28,48),fill=(24,24,24)); d.text((14,7),t,(240,236,225),F); S.paste(p,((W+8)*i,0))
+            S.save(f'{origview.H}/../../docs/look-proposals/29-wind-tall.jpg',quality=90); continue
         W,HH=700,640; F=ImageFont.truetype('arialbd.ttf',30); S=Image.new('RGB',(2*W+8,2*HH+8),(24,24,24))
         for i,(f,t) in enumerate(S4[k]):
             s=Sketch(); f(s); p=s.picture(W,HH,6.6 if i<2 else 10,(0,0,36 if i<2 else 8),(184,166,138)); t=('USA  ' if k=='us' else 'China  ')+t; d=ImageDraw.Draw(p); d.rectangle((0,0,d.textlength(t,F)+28,48),fill=(24,24,24)); d.text((14,7),t,(240,236,225),F); S.paste(p,((W+8)*(i%2),(HH+8)*(i//2)))

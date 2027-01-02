@@ -1,9 +1,9 @@
 """testall.py: every new building of all three sides in one archive, for the one test in the game and for playing.
 -> ../perf/work/all_new.big; checks that no building overwrites the files of another and that nothing one of them changed in the data gets lost"""
 import sys, os, re, time; H=os.path.dirname(os.path.abspath(__file__)); sys.path[:0]=[H,H+'/../vehicles']
-import pack, w3d, aiplace, testb, testbar, testwf, testair, china_testb, china_testwf, china_testbar, gla_testarm, testpow
+import pack, w3d, aiplace, testb, testbar, testwf, testair, china_testb, china_testwf, china_testbar, gla_testarm, testpow, testsup, testgreen, china_testpow
 W=H+'/../perf/work/'; BASE=H+'/../../play/ZHLooks-all-armies.big'
-STEP=(('US command center',testb.files),('US barracks',testbar.barfiles),('US war factory',testwf.wffiles),('US airfield',testair.airfiles),('US power plant',testpow.powfiles),('China command center',china_testb.chfiles),('China war factory',china_testwf.chwffiles),('China barracks',china_testbar.chbarfiles),('GLA, three buildings',gla_testarm.three))
+STEP=(('US command center',testb.files),('US barracks',testbar.barfiles),('US war factory',testwf.wffiles),('US airfield',testair.airfiles),('US power plant',testpow.powfiles),('US supply center',testsup.supfiles),('China command center',china_testb.chfiles),('China war factory',china_testwf.chwffiles),('China barracks',china_testbar.chbarfiles),('China power plant',china_testpow.chpowfiles),('GLA, three buildings',gla_testarm.three),('wind and solar',testgreen.greenfiles))
 GEO=r'(?m)^\s*(?:Geometry(?:Major|Minor)Radius|NumRows|UnitCreatePoint|NaturalRallyPoint)\s*=[^;\r\n]*'
 def objects(F):
     """object -> its lines of size and exits"""

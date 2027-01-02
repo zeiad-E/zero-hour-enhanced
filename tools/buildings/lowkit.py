@@ -101,7 +101,7 @@ def tiler(TS,TILE,new):
     return tiles
 def shadow_(): return np.array([np.array(p)[[i,j,k]] for a in SH for p in [[q[:] for r_ in a for q in r_]] for m in [len(a[0])] for (i,j,k) in [t for L in range(len(a)-1) for i in range(m) for t in ((L*m+i,L*m+(i+1)%m,(L+1)*m+(i+1)%m),(L*m+i,(L+1)*m+(i+1)%m,(L+1)*m+i))]+[(0,i+1,i) for i in range(1,m-1)]+[((len(a)-1)*m,(len(a)-1)*m+i,(len(a)-1)*m+i+1) for i in range(1,m-1)]])
 def run(cam,pair=None,dens=None,cage=None,tiles=None):
-    """cam: for the quick views; pair: light piece -> detailed piece; dens: share of the picture; cage: how far outside the painting starts; tiles: see-through pictures"""
+    """cam: for the quick views; pair: light piece -> detailed piece, or several of them; dens: share of the picture; cage: how far outside the painting starts; tiles: see-through pictures"""
     if rest==['shape']: f=f'{out}_{state}.npz'; D=dict(np.load(f)); D['shadow']=shadow_(); np.savez_compressed(f,**D); print('shadow',D['shadow'].shape); return
     bpy.ops.wm.read_factory_settings(use_empty=True) if 0 else [bpy.data.objects.remove(o) for o in list(bpy.data.objects)]
     S=bpy.context.scene; S.render.engine='CYCLES'; S.cycles.device='CPU'; S.cycles.samples=4 if size>2048 else 10; S.cycles.use_denoising=False; S.view_settings.view_transform='Raw'; S.render.threads_mode='FIXED'; S.render.threads=int(os.environ.get('THREADS','3'))
@@ -130,10 +130,10 @@ def run(cam,pair=None,dens=None,cage=None,tiles=None):
         if snow: mats=look(); [h.data.materials.__setitem__(i,m) for h in hi.values() for i,m in enumerate(mats.values())]
         bakeize(mats,snow); img=bpy.data.images.new(f'b{snow}',size,size,alpha=True,float_buffer=True); img.colorspace_settings.name='Non-Color'; img.pixels.foreach_set(np.zeros(size*size*4,'f4')); bn.image=img
         for n,o in lo.items():
-            src=PAIR.get(n,n)
-            if src is None or src not in hi: continue
+            src=PAIR.get(n,n); src=src if src is None or isinstance(src,tuple) else (src,)
+            if src is None or src[0] not in hi: continue
             S.render.bake.cage_extrusion=(cage or {}).get(n,1.5)
-            for h in hi.values(): h.select_set(h is hi[src])
+            for h in hi.values(): h.select_set(any(h is hi.get(q) for q in src))
             for q in lo.values(): q.select_set(q is o)
             o.hide_render=False; bpy.context.view_layer.objects.active=o; bpy.ops.object.bake(type='EMIT'); o.hide_render=True
         if tiles: [h.__setattr__('hide_render',True) for h in hi.values()]; res.update(tiles(S,ml if not snow else list(mats.values()),snow)); [h.__setattr__('hide_render',False) for h in hi.values()]

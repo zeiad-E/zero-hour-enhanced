@@ -2,7 +2,7 @@
 Skeletons and animations stay the game's own; all meshes are new. 48 main files, the turning dish (_AC) and the garage door (_A7)"""
 import sys, os, re, struct, numpy as np; H=os.path.dirname(os.path.abspath(__file__)); sys.path[:0]=[H,H+'/../vehicles']; import w3d, model as M, shade
 from model import put, name; from remake import dds; from PIL import Image, ImageFilter
-W=H+'/../perf/work/hq/'; O=W+'out/'; S=.93; GAIN=float(os.environ.get('GAIN','1.95')); OWN=int(os.environ.get('OWN','100')); SIZE=int(sys.argv[1]) if len(sys.argv)>1 else 1024
+W=H+'/../perf/work/hq/'; O=W+'out/'; S=.93; GAIN=float(os.environ.get('GAIN','1.95')); OWN=int(os.environ.get('OWN','100')); SIZE=int(sys.argv[1]) if len(sys.argv)>1 and sys.argv[1].isdigit() else 1024
 def g(v,off=True): v=np.asarray(v,'f8'); return np.stack([-(v[...,1]-(3 if off else 0)),v[...,0],v[...,2]],-1)*(S if off else 1)   # design -> game
 T=M.Model('abbtcmdhq'); N=M.Model('abbtcmdhq_n'); pick=lambda m,n:next(x for x in m.mesh if x.name==n); SOLID,CUT,ADD=pick(T,'HOUSECOLOR05'),pick(T,'GIRDERS'),pick(N,'PLANE06')
 SUF=('','_d','_e','_n','_dn','_en','_s','_ds','_es','_ns','_dns','_ens'); STATE=('ok','hurt','dead')
