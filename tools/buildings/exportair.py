@@ -41,10 +41,15 @@ def glowpic():
     y,x=np.mgrid[:128,:128]/63.5-1; r=np.hypot(x,y); im=np.zeros((256,256,3)); im[:128,:128]=(np.clip(1-r,0,1)**1.3)[...,None]*(135,122,92); im[128:,128:]=np.array((205,165,92))*(.75+.25*np.cos(x*9)**2)[...,None]; im[128:,:128]=(np.clip(1-r*1.05,0,1)**.8)[...,None]*(255,60,40); q=(np.clip(1-r*1.05,0,1)**.8)[::2,::2,None]; im[:64,128:192]=q*(60,255,120); im[:64,192:]=q*(70,150,255); dds(Image.fromarray(np.clip(im,0,255).astype('u1')),O+'zhb_airglow.dds')
 HURT=[(-5,48,36),(48,52,44),(18,60,56),(-115,-38,36),(-108,-3,55),(-97,24,45),(-109,-14,18),(39,40,22)]
 DEAD=[(-5,48,36),(48,52,44),(-108,56,80),(38,48,70),(-114,-60,38),(-108,-3,78),(-20,48,60),(60,40,22),(-92,52,46),(20,62,74),(-43,30,2),(89,32,2),(-84,0,14),(-6,71,80),(8,52,62)]
+def calm(D,k=.62):
+    """the sun of the game burns the bright concrete of the ground out to white: darker there, the black runways and the snow stay"""
+    from PIL import ImageDraw; a=D['img0']=D['img0'].copy(); n=len(a); m=Image.new('1',(n,n)); d=ImageDraw.Draw(m)
+    for t in D['slab_uv']: d.polygon([(float(u)*n,(1-float(v))*n) for u,v in t],fill=1)
+    L=a[...,:3].mean(-1); w=np.clip((L-.08)/.12,0,1)*np.array(m); a[...,:3]*=(1-(1-k)*w)[...,None]
 if __name__=='__main__':
     os.makedirs(O,exist_ok=True); A={}
     for st in STATE:
-        if os.path.exists(f'{W}gb_{st}.npz'): D=dict(np.load(f'{W}gb_{st}.npz')); sp=picture(D,st,0); picture(D,st,1); A[st]=(D,sp)
+        if os.path.exists(f'{W}gb_{st}.npz'): D=dict(np.load(f'{W}gb_{st}.npz')); D['shadow']=np.load(f'{W}gb_{st}_shadow.npy') if os.path.exists(f'{W}gb_{st}_shadow.npy') else D['shadow']; calm(D); sp=picture(D,st,0); picture(D,st,1); A[st]=(D,sp)
     [cutout(A['ok'][0][f'cut{k}'],f'{O}zhb_air_cut{"_s" if k else ""}.dds') for k in (0,1)]; glowpic()
     for i,s in enumerate(SUF):
         st=STATE[i%3]

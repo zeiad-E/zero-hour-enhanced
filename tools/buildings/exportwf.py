@@ -60,7 +60,7 @@ def dock(p):
     x,y,z=p; return np.array([x+np.sign(x)*21 if abs(x)>53 else x,y+np.sign(y)*34 if abs(y)>60 else y,z])
 if __name__=='__main__':
     os.makedirs(O,exist_ok=True); A={}; st_=[s for s in STATE if os.path.exists(f'{H}/../perf/work/wfg/gb_{s}.npz')]
-    for st in st_: D=dict(np.load(f'{H}/../perf/work/wfg/gb_{st}.npz')); D.setdefault('img1',D['img0']); D.setdefault('cut1',D['cut0']); sp=picture(D,st,0); picture(D,st,1); A[st]=(D,sp)
+    for st in st_: D=dict(np.load(f'{H}/../perf/work/wfg/gb_{st}.npz')); D['shadow']=np.load(f'{H}/../perf/work/wfg/gb_{st}_shadow.npy') if os.path.exists(f'{H}/../perf/work/wfg/gb_{st}_shadow.npy') else D['shadow']; D.setdefault('img1',D['img0']); D.setdefault('cut1',D['cut0']); sp=picture(D,st,0); picture(D,st,1); A[st]=(D,sp)
     [cutout(A['ok'][0][f'cut{k}'],f'{O}zhb_wf_cut{"_s" if k else ""}.dds') for k in (0,1)]
     for i,s in enumerate(SUF):
         st=STATE[i%3]

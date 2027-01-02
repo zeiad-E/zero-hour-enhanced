@@ -1,7 +1,7 @@
 """still.py <tag> <out prefix> <x,y,notches,angle>...: pictures of a test map that stands still, from any side"""
 import win, os, re, subprocess, sys, time
 HERE=os.path.dirname(os.path.abspath(__file__)); W=os.path.join(HERE,'work'); GAME=r'D:\Game\Command and Conquer - Generals\Command and Conquer Generals Zero Hour'; tag,out=sys.argv[1:3]
-p=subprocess.Popen(f'"{HERE}\\work\\v3\\generalszh.exe" -setCwd "{GAME}" -win -xres 1280 -yres 720 -nologo -ignoreReplaySyncErrors -mod "{W}\\{tag}.big" -loadreplay "{W}\\{tag}.rep"',cwd=GAME,env=dict(os.environ,PATH=GAME+';'+os.environ['PATH'],TESTOPT=r'..\..\AppData\Local\Temp\zh-perf\opt\sh.ini')); win.keep_hidden(p.pid); win.hide(p.pid)
+p=subprocess.Popen(f'"{HERE}\\work\\{os.environ.get("V","v3")}\\generalszh.exe" -setCwd "{GAME}" -win -xres 1280 -yres 720 -nologo -ignoreReplaySyncErrors -mod "{W}\\{tag}.big" -loadreplay "{W}\\{tag}.rep"',cwd=GAME,env=dict(os.environ,PATH=GAME+';'+os.environ['PATH'],TESTOPT=r'..\..\AppData\Local\Temp\zh-perf\opt\sh.ini')); win.keep_hidden(p.pid); win.hide(p.pid)
 S=lambda *a: subprocess.run([os.path.join(HERE,'sampler.exe'),str(p.pid),*a],capture_output=True,text=True).stdout.strip()
 try:
     for _ in range(80):
