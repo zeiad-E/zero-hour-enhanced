@@ -163,7 +163,8 @@ def look():
         if kind=='mark': A=ma('SUBTRACT',.92,ma('MULTIPLY',step(noise(.7,7,off=12,r=.7),.44,.60),.72)); A=ma('MULTIPLY',A,ma('SUBTRACT',1,ma('MULTIPLY',step(mid,.55,.68),.5)))
         if kind=='cloth': c=mix(ma('MULTIPLY',step(noise(7,2),.3,.7),.35),c,(.05,.045,.035,1)); h=ma('MULTIPLY',noise(5,3),.12)
         # weather: streaks down the walls, dirt in corners, dust on everything that lies flat and near the ground
-        if kind=='dish': c=mix(ma('MULTIPLY',step(noise(.25,7,off=4),.55,.75),.28),c,(.20,.16,.11,1))
+        if kind=='new': c=mix(1.0,mix(.35,col(c1),col(c2)),mix(fine,(.90,.90,.90,1),(1.08,1.08,1.08,1)),'MULTIPLY')      # freshly laid or painted: no cracks, stains or dust
+        elif kind=='dish': c=mix(ma('MULTIPLY',step(noise(.25,7,off=4),.55,.75),.28),c,(.20,.16,.11,1))
         elif kind not in ('glass','mesh','flag'):
             st=ma('MULTIPLY',ma('MULTIPLY',step(noise(1.15,3,.035,21),.52,.70),step(noise(.10,3,off=5),.38,.60)),wall); c=mix(ma('MULTIPLY',st,.62 if kind in ('conc','rib') else .35),c,(.055,.046,.036,1))
             a4=ao(5.0); gr=ma('MULTIPLY',ma('SUBTRACT',1,a4),ma('ADD',ma('MULTIPLY',mid,1.3),.25),clamp=True); c=mix(ma('MULTIPLY',gr,.80),c,(.050,.041,.031,1)); a1=ao(.7); c=mix(ma('MULTIPLY',ma('SUBTRACT',1,a1),.5),c,(.03,.026,.02,1))
