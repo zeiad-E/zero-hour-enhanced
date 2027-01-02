@@ -69,6 +69,10 @@ def glow(D):
     for k,q in zip(D['glowk'],g(D['glow'])): a,b,c,d=GU[str(k)]; u=[(a,c),(b,c),(b,d),(a,d)]; Q+=[q]+([q[::-1]] if k=='red' else []); U+=[u]+([u[::-1]] if k=='red' else [])
     return quads(Q,U)
 SPOT=[(14,-33,9),(30,12,11),(-35,-7,28),(79,37,14),(-61,12,9),(-20,24,42),(15,30,23),(60,12,23)]
+def club():
+    """the officers' club flag (only for those who ordered the game early) hangs under the new flag, on the same pole"""
+    for e in ('','_d','_e'):
+        at=lambda m:m.bones[[b[0] for b in m.bones].index('HOUSECOLOR04')][2][:3,3]; f='abbtcmdhq'+e; d=at(M.Model(f,open(f'{O}{f}.w3d','rb').read()))-at(M.Model(f)); m=M.Model('ocflagusa'+e); save(m,'ocflagusa'+e,[[x.name,x.bone,x.raw,x.attr] for x in m.mesh],{'HOUSECOLOR07':m.bones[1][2][:3,3]+d})
 if __name__=='__main__':
     os.makedirs(O,exist_ok=True); A={}; n=0
     y,x=np.mgrid[:128,:128]/63.5-1; r=np.hypot(x,y); sp=np.clip(1-r,0,1)**1.3; im=np.zeros((256,256,3)); im[:128,:128]=sp[...,None]*(150,122,70); im[128:,:128]=(np.clip(1-r*1.05,0,1)**.8)[...,None]*(255,60,40); im[128:,128:]=(205,165,92); im[128:,128:]*=(.75+.25*np.cos(x*9)**2)[...,None]; dds(Image.fromarray(np.clip(im,0,255).astype('u1')),O+'zhb_glow.dds')
@@ -97,4 +101,5 @@ if __name__=='__main__':
     for st,e in zip(STATE,('','d','e')):
         D,sp=A[st]; tex=f'zhb_hq_{st}.tga'; f='abbtcmdhq_ac'+e; m=M.Model(f); v,nn,uv=part(D,['dish'],sp); k=[b[0] for b in m.bones].index('RADARDISH'); w=np.eye(4); w[:3,3]=g(np.array([15,-12.4,31.4])); save(m,f,[mesh(CUT,'RADARDISH',v,nn,uv,tex,0,k,w,OWN)],{'RADARDISH':w[:3,3]},('RADARDISH',0 if st=='dead' else 1))
         f='abbtcmdhq_a7'+e; m=M.Model(f); x=m.mesh[0]; v,nn,uv=part(D,['door'],sp); c=next(y for i,_,y in m.top if i==0x200); z0=max(0,struct.unpack_from('<f',next(y for i,_,y in w3d.chunks(c) if i==0x202),12)[0]); w=x.world.copy(); w[2,3]+=z0; save(m,f,[mesh(CUT,'GARAGE DOOR',v,nn,uv,tex,0,x.bone,w,OWN)]); n+=2
+    club()
     print(n,'files',sum(os.path.getsize(O+q) for q in os.listdir(O))//1024,'KB')

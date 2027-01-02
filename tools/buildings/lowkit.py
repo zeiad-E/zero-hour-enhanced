@@ -55,6 +55,7 @@ def tilt(names,at,axis,deg):
     for n in names:
         for bm in (LO[n].lo if n in LO else None,P.parts[n].hi if n in P.parts else None):
             if bm: bm.transform(M_)
+GLASS=[(.10,.135,.165,1),(.16,.21,.26,1)]                        # window glass: near the ground, high up
 def bakeize(mats,snow):
     for name,m in mats.items():
         N,K=m.node_tree.nodes,m.node_tree.links; B=next(n for n in N if n.type=='BSDF_PRINCIPLED'); O=next(n for n in N if n.type=='OUTPUT_MATERIAL')
@@ -71,7 +72,7 @@ def bakeize(mats,snow):
         al=B.inputs['Alpha'].links
         if al: under=(.255,.235,.195,1); under=mix(ma('GREATER_THAN',sep.outputs[2],20),under,(.062,.060,.056,1)) if name.startswith('mark') else under; c=mix(al[0].from_socket,under,c)
         if name=='team': c=mix(0,(.23,.22,.20,1),c)
-        if name=='glass': c=mix(step(sep.outputs[2],0,45),(.10,.135,.165,1),(.16,.21,.26,1))
+        if name=='glass': c=mix(step(sep.outputs[2],0,45),*GLASS)
         if DMG: k=DMG/2; so=step(noise(.055,7,40),.60-.16*k,.74-.10*k); c=mix(ma('MULTIPLY',so,.55+.35*k),c,(.016,.014,.013,1)); c=mix(ma('MULTIPLY',step(noise(.35,7,90),.55,.72),.25+.3*k),c,(.045,.038,.032,1))
         a=ao(13); f=ma('ADD',.45,ma('MULTIPLY',ma('POWER',a,1.1),.55)); bl=B.inputs['Normal'].links
         if snow: sn=ma('MULTIPLY',ma('MULTIPLY',step(up,.35,.85),step(ma('ADD',noise(.10,6,7),ma('MULTIPLY',a,.25)),.53,.70)),step(a,.25,.55)); c=mix(ma('MULTIPLY',sn,.94),c,(.36,.385,.43,1))
