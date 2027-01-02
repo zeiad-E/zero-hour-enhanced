@@ -221,9 +221,15 @@ class ParkingPlaceBehaviorInterface
 public:
 	struct PPInfo
 	{
+		enum { MAX_RUNWAY_TAXI = 2 };
+
+		PPInfo() : runwayTaxiCount(0) {}
+
 		Coord3D		parkingSpace;
 		Real			parkingOrientation;
 		Coord3D		runwayPrep;
+		Coord3D		runwayTaxi[MAX_RUNWAY_TAXI];	///< corners of the taxiway from runwayPrep to runwayStart
+		Int				runwayTaxiCount;		///< above 0: the place is beside the runway, never take off from runwayPrep
 		Coord3D		runwayStart;
 		Coord3D		runwayEnd;
 		Coord3D		runwayExit;

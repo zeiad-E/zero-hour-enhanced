@@ -565,6 +565,8 @@ public:
 			else
 			{
 				//We're on a normal airfield
+				for (Int i = ppinfo.runwayTaxiCount - 1; i >= 0; --i)
+					movePath->appendNode( &ppinfo.runwayTaxi[i], LAYER_GROUND );
 				movePath->appendNode( &ppinfo.runwayPrep, LAYER_GROUND );
 				if (intermed)
 					movePath->appendNode( &intermedPt, LAYER_GROUND );
@@ -585,6 +587,8 @@ public:
 				if (intermed)
 					movePath->appendNode( &intermedPt, LAYER_GROUND );
 				movePath->appendNode( &ppinfo.runwayPrep, LAYER_GROUND );
+				for (Int i = 0; i < ppinfo.runwayTaxiCount; ++i)
+					movePath->appendNode( &ppinfo.runwayTaxi[i], LAYER_GROUND );
 				movePath->appendNode( &ppinfo.runwayStart, LAYER_GROUND );
 			}
 		}

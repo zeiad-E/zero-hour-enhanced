@@ -4,16 +4,17 @@ needs 40 x 33; it drives straight ahead to its runway, along it to the start, an
 blender -b --factory-startup --python airfield.py -- <a|b|c|family|orig> <out folder> <draft|final> [view...]"""
 import sys, os, pickle; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import real; HQ=dict(real.M)
 from warfactory import *; import hq
-M.update(HQ); M.update(inner=('dish',(150,146,134),(128,124,113),.9,0),run=('new',(46,46,48),(40,40,42),.62,0),rune=('new',(64,65,68),(58,59,62),.8,0),paint=('new',(232,232,226),(224,224,218),.6,0),painty=('new',(240,176,28),(230,166,24),.6,0),floor=('new',(156,150,137),(144,138,125),.9,0),glassb=('glass',(42,72,94),(32,58,78),.05,0),redl=('emit',(255,40,24),(255,40,24),.5,0),cyan=('emit',(70,165,255),(70,165,255),.5,0),grn=('emit',(50,255,110),(50,255,110),.5,0)); kit.MATS[:]=list(M)      # the command center's own colours, not the soot of the factories
-W=os.path.dirname(os.path.abspath(__file__))+'/../perf/work/air/'; AREA=[0,0,0,0]; JETS=[]; WARM=(1,.90,.74)
+M.update(HQ); M.update(inner=('dish',(150,146,134),(128,124,113),.9,0),run=('new',(46,46,48),(40,40,42),.62,0),rune=('new',(64,65,68),(58,59,62),.8,0),paint=('new',(232,232,226),(224,224,218),.6,0),painty=('new',(240,176,28),(230,166,24),.6,0),floor=('new',(156,150,137),(144,138,125),.9,0),glassb=('glass',(42,72,94),(32,58,78),.05,0),cabin=('glass',(42,72,94),(32,58,78),.05,0),winlit=('emit',(255,158,62),(255,158,62),.5,0),redl=('emit',(255,40,24),(255,40,24),.5,0),cyan=('emit',(70,165,255),(70,165,255),.5,0),grn=('emit',(50,255,110),(50,255,110),.5,0)); kit.MATS[:]=list(M)      # the command center's own colours, not the soot of the factories
+W=os.path.dirname(os.path.abspath(__file__))+'/../perf/work/air/'; AREA=[0,0,0,0]; JETS=[]; WARM=(1,.90,.74); WHITE=(1,.95,.86); SPOT=[]; LITW=random.Random(5); NIGHT=bool(os.environ.get('NIGHT'))
 def jet(kind,x,y,ang=-PI/2,z=G,tilt=(0,0)): JETS.append((kind,(x,y,z),ang,tilt))
 _place=place
 @contextmanager
 def place(P,x,y,ang=0,z=0):
     """as in barracks.py, and the lights go along"""
-    n=len(LIGHT); c,s=math.cos(ang),math.sin(ang)
+    n,m=len(LIGHT),len(SPOT); c,s=math.cos(ang),math.sin(ang); mv=lambda q:(x+q[0]*c-q[1]*s,y+q[0]*s+q[1]*c,z+q[2])
     with _place(P,x,y,ang,z): yield
     for k in range(n,len(LIGHT)): (a,b,h),*q=LIGHT[k]; LIGHT[k]=((x+a*c-b*s,y+a*s+b*c,z+h),*q)
+    SPOT[m:]=[(mv(a),mv(b),*q) for a,b,*q in SPOT[m:]]
 # --- pieces of the command center
 def plates_(P,q,n,rows,mat='conc',skip=()):
     for a_ in range(n):
@@ -24,7 +25,7 @@ def block(P,x0,x1,y0,y1,z0,z1,i,nx,ny,rows=2):
     """sloping block covered with thick cast plates; gives back its walls (front, right, back, left)"""
     lo,hi=rect(x0,x1,y0,y1),rect(x0,x1,y0,y1,i); prism(P,lo,z0,hi,z1,'conc2',.3); w=[((*lo[k],z0),(*lo[(k+1)%4],z0),(*hi[(k+1)%4],z1),(*hi[k],z1)) for k in range(4)]; [plates_(P,q,nx if k%2==0 else ny,rows) for k,q in enumerate(w)]; return w
 def slit(P,q,u0,u1,v0,v1):
-    L=(V(q[1])-V(q[0])).length; e=1.0/L; plate(P,q,u0,u1,v0,v1,.5,.9,'black',0); plate(P,q,u0+e*.2,u1-e*.2,v0+.01,v1-.01,.85,.95,'glassb',0); plate(P,q,u0-e,u1+e,v1,v1+.08,.4,2.6,'steel',.12); plate(P,q,u0-e,u1+e,v0-.07,v0,.4,1.5,'conc',.12); [plate(P,q,u-e*.4,u+e*.4,v0,v1+.05,.4,2.2,'steel',.05) for u in (u0-e*.5,u1+e*.5)]
+    L=(V(q[1])-V(q[0])).length; e=1.0/L; plate(P,q,u0,u1,v0,v1,.5,.9,'black',0); plate(P,q,u0+e*.2,u1-e*.2,v0+.01,v1-.01,.85,.95,'winlit' if LITW.random()<.28 and NIGHT else 'glassb',0); plate(P,q,u0-e,u1+e,v1,v1+.08,.4,2.6,'steel',.12); plate(P,q,u0-e,u1+e,v0-.07,v0,.4,1.5,'conc',.12); [plate(P,q,u-e*.4,u+e*.4,v0,v1+.05,.4,2.2,'steel',.05) for u in (u0-e*.5,u1+e*.5)]
 def radarface(P,q,u0,u1,v0=.16,v1=.90,n=13,m=8):
     plate(P,q,u0,u1,v0,v1,.6,1.5,'steel',.2); e=(u1-u0)*.04; plate(P,q,u0+e,u1-e,v0+.04,v1-.04,1.4,1.7,'dsteel',0)
     for i in range(n):
@@ -67,7 +68,7 @@ def ctower(P,x,y,z0,z1,s=8,dome=True):
     """control tower: leaning shaft of plates, flared concrete head, band of slanted windows under a thick visor"""
     w=block(P,x-s,x+s,y-s,y+s,z0,z1,s*.26,2,2,max(2,round((z1-z0)/10))); [slit(P,q,.30,.70,v,v+.09) for q in w[:2] for v in ((.30,.62) if z1-z0<60 else (.14,.34,.54,.74))]
     o=lambda r:[(x+r*math.cos(t),y+r*math.sin(t)) for t in (PI/4*(k+.5) for k in range(8))]; r=s*1.08; prism(P,o(r*.80),z1-1.5,o(r*1.32),z1+3.4,'conc',.3); prism(P,o(r*1.36),z1+1.9,o(r*1.40),z1+3.1,'team',.1); prism(P,o(r*1.62),z1+3.4,o(r*1.62),z1+4.2,'steel',.12); rail(P,[(*p,z1+4.2) for p in o(r*1.56)],2.8,closed=True)
-    a,b=o(r*1.14),o(r*1.42); A,B=z1+6.4,z1+12.6; prism(P,o(r*1.16),z1+4.0,o(r*1.16),A,'conc',.2); prism(P,o(r*1.11),A,o(r*1.38),B,'glassb',0); [bar(P,(*a[k],A),(*b[k],B),.55,'steel') for k in range(8)]; m=lambda Q,k:tuple((Q[k][j]+Q[(k+1)%8][j])/2 for j in (0,1)); [bar(P,(*m(a,k),A),(*m(b,k),B),.26,'steel') for k in range(8)]
+    a,b=o(r*1.14),o(r*1.42); A,B=z1+6.4,z1+12.6; prism(P,o(r*1.16),z1+4.0,o(r*1.16),A,'conc',.2); prism(P,o(r*1.11),A,o(r*1.38),B,'cabin',0); [bar(P,(*a[k],A),(*b[k],B),.55,'steel') for k in range(8)]; m=lambda Q,k:tuple((Q[k][j]+Q[(k+1)%8][j])/2 for j in (0,1)); [bar(P,(*m(a,k),A),(*m(b,k),B),.26,'steel') for k in range(8)]
     prism(P,o(r*1.66),B,o(r*1.50),B+2.6,'conc',.3); prism(P,o(r*1.68),B+.4,o(r*1.66),B+1.2,'dsteel',.05); t=B+2.6; prism(P,o(r*1.30),t,o(r*1.30),t+.2,'roof',0)
     if dome: cyl(P,x,y,t,r*.62,1.8,'conc'); radome(P,(x,y,t+r*.62),r*.74)
     else: cyl(P,x,y,t,1.5,3,'steel',seg=16); bx(P,x-r,x+r,y-.8,y+.9,t+3,t+6.4,'white',.25); bx(P,x-r*.95,x+r*.95,y-1.0,y-.75,t+3.5,t+5.9,'dsteel',0)
@@ -111,6 +112,29 @@ def holdbar(P,x,y0,y1):
     """stop line before the runway: two yellow lines and a row of red lights"""
     [bx(P,x+k,x+k+.5,y0,y1,G,G+.13,'painty',0) for k in (0,1.1)]; n=6; [dot(P,x-1.4,y0+(y1-y0)*(k+.5)/n,'redl') for k in range(n)]
 def papi(P,x,y): [(bx(P,x+k*4-1.1,x+k*4+1.1,y-.9,y+.9,G,G+1.5,'yel',.15),bx(P,x+k*4-.8,x+k*4+.8,y-1.05,y-.8,G+.45,G+1.2,'redl' if k<2 else 'lamp',0)) for k in range(4)]
+def head(P,c,d,down=.75,w=1.5,h=1.05):
+    """one floodlight: deep housing with cooling ribs, bright glass in a frame, bracket; c: middle, d: direction on the ground"""
+    c=V(c); d=V((*d,0)).normalized(); f=(d-V((0,0,down))).normalized(); u=V((-d.y,d.x,0)); v=f.cross(u); R=lambda e,a,b:[c+f*e+u*i*a+v*j*b for i,j in ((-1,-1),(1,-1),(1,1),(-1,1))]
+    P.loft([R(-.9,w*.45,h*.5),R(-.2,w*.9,h*.9),R(.5,w,h)],mat='dsteel',bevel=.08); P.loft([R(.48,w*.88,h*.84),R(.58,w*.88,h*.84)],mat='lamp',bevel=0); [P.loft([[c+f*e+u*(k*w*.6+t)+v*q for t,q in ((-.07,-h*.95),(.07,-h*.95),(.07,h*.95),(-.07,h*.95))] for e in (-.75,.1)],mat='steel',bevel=0) for k in (-1,-.33,.33,1)]
+    [beam(P,c+u*k*w*1.08,c+u*k*w*1.08-V((0,0,h*1.5)),.14,'steel',6) for k in (1,-1)]; beam(P,c+u*w*1.1-V((0,0,h*1.5)),c-u*w*1.1-V((0,0,h*1.5)),.16,'steel',6)
+def mast(P,x,y,to,h=46,n=3):
+    """apron mast: tapered pole on a concrete foot, platform with rail, two rows of floodlights, red light on top; to: the place it lights"""
+    d=V((to[0]-x,to[1]-y,0)).normalized(); s=V((-d.y,d.x,0)); c=V((x,y,G+h)); cyl(P,x,y,G-.2,2.2,1.8,'conc',1.9,12); stripes(P,x-1.3,x+1.3,y-2.0,G+.2,G+1.4); cyl(P,x,y,G+1.5,.95,h-1.5,'steel',.5,12); cyl(P,x,y,G+h-3.2,2.5,.35,'dsteel',seg=12); rail(P,[(x+2.4*math.cos(t),y+2.4*math.sin(t),G+h-2.9) for t in (2*PI*k/8 for k in range(9))],2.0)
+    for j,z in enumerate((-.2,2.9)): beam(P,c-s*n*1.9+V((0,0,z-1.4)),c+s*n*1.9+V((0,0,z-1.4)),.24,'steel',8); [head(P,c+s*(i-(n-1)/2)*3.7+d*.9+V((0,0,z+.3)),(d.x,d.y)) for i in range(n)]
+    cyl(P,x,y,G+h,.35,5,'steel',.3,8); cyl(P,x,y,G+h+5,.55,1.1,'redl',.35,10); SPOT.append(((x+d.x*3,y+d.y*3,G+h+1),(to[0],to[1],0),1.0,1.9,WHITE))
+def bank(P,x,y,z,reach=34):
+    """two floodlights on the edge of a roof, looking to -y"""
+    bx(P,x-3.3,x+3.3,y-.2,y+1.0,z-.1,z+.5,'dsteel',.08); [head(P,(x+k*1.75,y-.5,z+2.0),(0,-1),.95) for k in (1,-1)]; SPOT.append(((x,y-2.2,z+1.6),(x,y-reach,-z),.22,2.1,WHITE))
+def wash(P,x,y,z,to,k=.16): cyl(P,x,y,z-.1,.9,.7,'dsteel',.8,10); cyl(P,x,y,z+.6,.66,.12,'lamp',seg=10); SPOT.append(((x,y,z+1.2),to,k,1.0,(1,.86,.66)))
+def beacon(P,x,y,z): cyl(P,x,y,z,.4,.5,'dsteel',seg=10); cyl(P,x,y,z+.5,.62,1.1,'redl',.4,10)
+def lights(S):
+    """the floodlights as real light; by day only a hint, at night the moon and the lamps are all there is"""
+    for at,to,k,ang,col_ in SPOT:
+        l=bpy.data.objects.new('f',bpy.data.lights.new('f','SPOT')); S.collection.objects.link(l); l.location=at; l.rotation_euler=(V(to)-V(at)).to_track_quat('-Z','Y').to_euler(); l.data.energy=(150000 if NIGHT else 9000)*k*(1 if k>.3 or not NIGHT else .75 if k>.2 else 2.4); l.data.color=col_; l.data.spot_size=ang; l.data.spot_blend=.75; l.data.shadow_soft_size=1.2
+    if NIGHT:
+        for m in bpy.data.materials:
+            if m.name=='cabin': e=next(x for x in m.node_tree.nodes if x.type=='BSDF_PRINCIPLED').inputs; e['Emission Color'].default_value=(.35,.62,.80,1); e['Emission Strength'].default_value=.45
+        q=S.objects['sun']; q.data.energy=.62; q.data.color=(.50,.66,1); b=S.world.node_tree.nodes['Background']; [S.world.node_tree.links.remove(k) for k in list(b.inputs[0].links)]; b.inputs[0].default_value=(.035,.06,.13,1); b.inputs[1].default_value=1.0; S.view_settings.exposure=.95
 def setarea(P,x0,x1,y0,y1): AREA[:]=x0,x1,y0,y1; apron(P,[(x0,x1,y0,y1)],mat='floor',step=16)
 def cams(c=(0,0),s=1.0,z=12): X,Y=c; return dict(hero=((X,Y,z),(X+150*s,Y-335*s,z+205*s),46),game=((X,Y,z),(X,Y-318*s,z+288*s),48),back=((X,Y,z),(X-150*s,Y+335*s,z+215*s),46),runway=((X+14,Y-54,2),(X+44,Y-194,110),50),offices=((X-2,Y+50,30),(X+45,Y-150,105),42))
 def bowser(P,x,y,ang):
@@ -125,22 +149,25 @@ def bombs(P,x,y,ang,n=3):
         for i in range(n): v=(i-(n-1)/2)*1.6; P.lathe((-4.6,v,2.3),(1,0,0),[(0,.3),(.2,.55),(7.4,.55),(8.6,.35),(9.3,.05)],12,mat='white'); hoop(P,(1.2,v,2.3),(1,0,0),[(0,.6),(.5,.6),(.5,.4),(0,.4)],12,'yel'); [bx(P,-4.4,-3.2,v-.05-1.0*c,v+.05+1.0*c,2.3-.05-1.0*s,2.3+.05+1.0*s,'dsteel',0) for c,s in ((1,0),(0,1))]
 def a():
     """A, 8 jets: the original's plan as a fortress. Two hangars on the left look along the runways, six in the back row, between them the command center's own block with radar faces, radome and the control tower"""
-    P=Camp(); setarea(P,-136,128,-92,92); R=(-70,-39); [strip(P,-46,127,y,27,y==R[0]) for y in R]
-    with place(P,-100,-87,PI/2): Z=hall(P,2,33,36,22,'oc',1,deep=19,i=4); Y=floor2(P,3,63,7,33,Z,12.5,None,2.4); Y=floor2(P,7,59,10.5,31,Y,12.5,None,2.4); ac(P,16,20,Y,8,6,4.6,'white',2); ac(P,46,20,Y,7,6,4.6,'tan'); duct(P,[(21,20,Y+1.8),(41,20,Y+1.8)],1.2)
+    P=Camp(); setarea(P,-136,128,-92,92); R=(-70,-39); [strip(P,-28,127,y,27,y==R[0]) for y in R]
+    P.g='left'
+    with place(P,-100,-87,PI/2): Z=hall(P,2,33,36,22,'oc',1,deep=19,i=4); [bank(P,x,-1.0,Z+1.4,26) for x in (16.5,49.5)]; Y=floor2(P,3,63,7,33,Z,12.5,None,2.4); Y=floor2(P,7,59,10.5,31,Y,12.5,None,2.4); ac(P,16,20,Y,8,6,4.6,'white',2); ac(P,46,20,Y,7,6,4.6,'tan'); duct(P,[(21,20,Y+1.8),(41,20,Y+1.8)],1.2)
+    P.g='back'
     with place(P,-76,42,0):
-        Z=hall(P,6,33,48,22,'oocooc',3); rail(P,[(3,2.6,Z+1.8),(195,2.6,Z+1.8)],2.4); F=12.5
-        Y2=floor2(P,3,195,9,44,Z,F,None,2.4); Y3=floor2(P,7,143,13,42,Y2,F,38,2.4); Y4=floor2(P,11,100,16.5,40.5,Y3,F,None,2.2); Y5=floor2(P,15,92,19.5,39,Y4,F,None,2.0); H=pad(P,168,26.5,Y2,17.5)
+        Z=hall(P,6,33,48,22,'oocooc',3); rail(P,[(3,2.6,Z+1.8),(195,2.6,Z+1.8)],2.4); F=12.5; P.g='office'
+        Y2=floor2(P,3,195,9,44,Z,F,None,2.4); Y3=floor2(P,7,143,13,42,Y2,F,38,2.4); Y4=floor2(P,11,100,16.5,40.5,Y3,F,None,2.2); Y5=floor2(P,15,92,19.5,39,Y4,F,None,2.0); P.g='pad'; H=pad(P,168,26.5,Y2,17.5)
         # stairs in a glass shaft that ties the storeys together, with the name above
-        sx,T=114,Y5+5; bx(P,sx-7,sx+7,7.5,30,Z-.3,T-3,'conc',.3); bx(P,sx-5,sx+5,6.9,7.6,Z+3,T-5,'glassb',0); [bx(P,x-.25,x+.25,6.5,7.5,Z+2.6,T-4.6,'steel',.05) for x in (sx-5,sx-1.7,sx+1.7,sx+5)]; [bx(P,sx-5.2,sx+5.2,6.4,7.5,z,z+.7,'steel',.05) for z in (Z+2.6,Z+9,Z+15.4,Z+21.8,Z+28.2,Z+34.6,Z+41,T-5)]; bx(P,sx-7.6,sx+7.6,6.9,30.6,T-3,T,'conc',.35); bx(P,sx-7.8,sx+7.8,6.5,7.0,T-2.3,T-.8,'team',.05); bx(P,sx-6.4,sx+6.4,8,29.5,T,T+.2,'roof',0)
-        ac(P,25,29,Y5,8,6,4.6,'white',2); ac(P,40,29,Y5,7,6,4.6,'tan'); duct(P,[(30,29,Y5+1.8),(36,29,Y5+1.8)],1.2); prism(P,[(70+6.5*math.cos(t),29+6.5*math.sin(t)) for t in (PI/4*(k+.5) for k in range(8))],Y5-.2,[(70+4.6*math.cos(t),29+4.6*math.sin(t)) for t in (PI/4*(k+.5) for k in range(8))],Y5+5,'conc',.25); cyl(P,70,29.5,Y5+5,2.0,8,'steel',seg=20); dish(P,(70,27.5,Y5+15),13,(.30,-.74,.60)); [whip(P,x,36,Y5,h) for x,h in ((19,17),(50,24),(88,15))]; ac(P,132,28,Y3,8,6,4.6,'tan',2)
+        sx,T=114,Y5+5; P.g='stair'; bx(P,sx-7,sx+7,7.5,30,Z-.3,T-3,'conc',.3); bx(P,sx-5,sx+5,6.9,7.6,Z+3,T-5,'cabin',0); [bx(P,x-.25,x+.25,6.5,7.5,Z+2.6,T-4.6,'steel',.05) for x in (sx-5,sx-1.7,sx+1.7,sx+5)]; [bx(P,sx-5.2,sx+5.2,6.4,7.5,z,z+.7,'steel',.05) for z in (Z+2.6,Z+9,Z+15.4,Z+21.8,Z+28.2,Z+34.6,Z+41,T-5)]; bx(P,sx-7.6,sx+7.6,6.9,30.6,T-3,T,'conc',.35); bx(P,sx-7.8,sx+7.8,6.5,7.0,T-2.3,T-.8,'team',.05); bx(P,sx-6.4,sx+6.4,8,29.5,T,T+.2,'roof',0)
+        P.g='thin'; [bank(P,33*j,-1.0,Z+1.4) for j in range(1,6)]; [beacon(P,sx+k*6.6,8,T) for k in (1,-1)]; beacon(P,16,21,Y5+2); wash(P,58,21,Y5,(70,27,Y5+16),.05)
+        P.g='roofs'; ac(P,25,29,Y5,8,6,4.6,'white',2); ac(P,40,29,Y5,7,6,4.6,'tan'); duct(P,[(30,29,Y5+1.8),(36,29,Y5+1.8)],1.2); prism(P,[(70+6.5*math.cos(t),29+6.5*math.sin(t)) for t in (PI/4*(k+.5) for k in range(8))],Y5-.2,[(70+4.6*math.cos(t),29+4.6*math.sin(t)) for t in (PI/4*(k+.5) for k in range(8))],Y5+5,'conc',.25); P.g='dish'; cyl(P,70,29.5,Y5+5,2.0,8,'steel',seg=20); dish(P,(70,27.5,Y5+15),13,(.30,-.74,.60)); P.g='roofs'; [whip(P,x,36,Y5,h) for x,h in ((19,17),(50,24),(88,15))]; ac(P,132,28,Y3,8,6,4.6,'tan',2)
     jet('comanche',92,68.5,-.9,H)
-    w=block(P,-134,-84,-14,86,G,22,7,4,8,2); bx(P,-135,-83,-15,87,G-.2,G+1.5,'conc2',.3); [slit(P,w[0],u,u+.16,.56,.72) for u in (.10,.74)]; [slit(P,w[1],u,u+.07,.56,.72) for u in (.05,.17,.29,.41)]; [slit(P,w[3],u,u+.07,.56,.72) for u in (.1,.3,.5,.7)]; Z=top_(P,-125.5,-92.5,-5.5,77.5,22)
-    w=block(P,-124,-92,24,80,Z,66,4.6,3,5,3); bx(P,-124.6,-91.4,23.4,80.6,Z,Z+1.4,'team',.15); radarface(P,w[0],.20,.80); radarface(P,w[1],.24,.70); Y=top_(P,-118.2,-97.8,29.8,74.2,66); cyl(P,-108,56,Y,12.5,4.5,'conc'); cyl(P,-108,56,Y+4.2,14.5,.9,'steel'); rail(P,[(-108+14.2*math.cos(t),56+14.2*math.sin(t),Y+5) for t in (2*PI*k/16 for k in range(17))],2.4); radome(P,(-108,56,Y+14.5),18.5); ctower(P,-108,7,Z,102,9.6,False)
-    entry(P,-109,-14,15)
-    [spot(P,-70,y,0,10) for y in R]; [spot(P,-59.5+33*k,13,-PI/2,21) for k in range(6)]; T=-15.5; guide(P,[(112,T),(-54,T),(-54,-72)]); [guide(P,[(-59.5+33*k,-7),(-59.5+33*k,T)],5) for k in range(1,6)]; [guide(P,[(-60,y),(-49,y)],4.5) for y in R]
-    [arrow(P,x,T+4.2,PI) for x in (90,57,24,-9)]; [holdbar(P,-48.9,y-11,y+11) for y in R]; [text(str(k+3),(-59.5+33*k+9.5,-3.5,G+.12),6,'painty') for k in range(6)]; [text(str(k+1),(-80,y+9,G+.12),6,'painty') for k,y in enumerate(R)]; papi(P,-28,-87.3); [dot(P,x,y,'cyan',.55) for x,y in [(x,-90.5) for x in range(-90,124,12)]+[(126.5,y) for y in range(-16,38,9)]]
-    [twall(P,x,88.5) for x in range(-130,-84,6)]; flagpole(P,-84,-19,G,34); [flood(P,x,y,G,30,l,3) for x,y,l in ((125,38,(-1,-.6)),(-96,-19,(1,-.2)))]; bowser(P,116,26,1.9); tug(P,22,24,.9); bombs(P,57,34,1.57); bombs(P,64,34,1.57); crates(P,118,4,G,3); [barrel(P,x,y,G,m) for x,y,m in ((125,10,'green'),(122.5,12,'rust'),(125.2,13.5,'green'))]; bags(P,[(112,-12,G),(124,-12,G),(126,-4,G)],5)
-    for k,x,y,t in (('raptor',-68,R[0],0),('raptor',-59.5,13,-PI/2),('stealth',-26.5,13,-PI/2),('aurora',39.5,13,-PI/2),('raptor',72.5,13,-PI/2),('raptor',20,R[1],0)): jet(k,x,y,t)
+    P.g='base'; w=block(P,-134,-84,-14,86,G,22,7,4,8,2); bx(P,-135,-83,-15,87,G-.2,G+1.5,'conc2',.3); [slit(P,w[0],u,u+.16,.56,.72) for u in (.10,.74)]; [slit(P,w[1],u,u+.07,.56,.72) for u in (.05,.17,.29,.41)]; [slit(P,w[3],u,u+.07,.56,.72) for u in (.1,.3,.5,.7)]; Z=top_(P,-125.5,-92.5,-5.5,77.5,22)
+    P.g='radar'; w=block(P,-124,-92,24,80,Z,66,4.6,3,5,3); bx(P,-124.6,-91.4,23.4,80.6,Z,Z+1.4,'team',.15); radarface(P,w[0],.20,.80); radarface(P,w[1],.24,.70); Y=top_(P,-118.2,-97.8,29.8,74.2,66); cyl(P,-108,56,Y,12.5,4.5,'conc'); cyl(P,-108,56,Y+4.2,14.5,.9,'steel'); rail(P,[(-108+14.2*math.cos(t),56+14.2*math.sin(t),Y+5) for t in (2*PI*k/16 for k in range(17))],2.4); P.g='ball'; radome(P,(-108,56,Y+14.5),18.5); P.g='tower'; ctower(P,-108,7,Z,102,9.6,False)
+    P.g='entry'; entry(P,-109,-14,15)
+    P.g='slab'; [spot(P,-76,y,0,14) for y in R]; [spot(P,-59.5+33*k,18,-PI/2,26) for k in range(6)]; T,E_=-16.5,-42; guide(P,[(112,T),(E_,T),(E_,-70),(-31,-70)]); [guide(P,[(-59.5+33*k,-7),(-59.5+33*k,T)],5) for k in range(1,6)]; guide(P,[(-59.5,-7),(-59.5,T),(-46,T)],5); guide(P,[(-62,-39),(-31,-39)],4.5); guide(P,[(-62,-70),(E_,-70)],4.5)
+    [arrow(P,x,T+4.2,PI) for x in (90,57,24,-9)]; [holdbar(P,-31.5,y-11,y+11) for y in R]; [text(str(k+3),(-59.5+33*k+9.5,1.5,G+.12),6,'painty') for k in range(6)]; [text(str(k+1),(-86,y+9,G+.12),6,'painty') for k,y in enumerate(R)]; papi(P,-10,-87.3); [dot(P,x,y,'cyan',.55) for x,y in [(x,-90.5) for x in range(-90,124,12)]+[(126.5,y) for y in range(-16,38,9)]]
+    P.g='stuff'; [twall(P,x,88.5) for x in range(-130,-84,6)]; flagpole(P,-84,-19,G,34); P.g='thin'; [mast(P,x,y,to,h) for x,y,to,h in ((124,37,(72,-24),48),(-93,-24,(-52,-34),48),(-91,-89,(-18,-44),44))]; wash(P,-96,-4,22.4,(-108,7,90)); wash(P,-120,-4,22.4,(-108,7,90)); wash(P,-97,31,66.5,(-108,56,90),.1); wash(P,-119,31,66.5,(-108,56,90),.1); beacon(P,-108,56,98.6); P.g='stuff'; bowser(P,116,26,1.9); tug(P,22,24,.9); bombs(P,53,32,1.57); bombs(P,59,32,1.57); crates(P,118,4,G,3); [barrel(P,x,y,G,m) for x,y,m in ((125,10,'green'),(122.5,12,'rust'),(125.2,13.5,'green'))]; bags(P,[(112,-12,G),(124,-12,G),(126,-4,G)],5)
+    for k,x,y,t in (('raptor',-76,R[0],0),('raptor',-59.5,18,-PI/2),('stealth',-26.5,18,-PI/2),('aurora',39.5,18,-PI/2),('raptor',72.5,18,-PI/2),('raptor',20,R[1],0)): jet(k,x,y,t)
     return P,cams((-4,6),1.17,33)
 def vhangar(P,d=44,num='1',door='o',w=33):
     """hangar of the original grown up: curved metal roof on a foot of leaning plates, heavy concrete front with cut corners; front at y=0 looking to -y, around x=0"""
@@ -229,10 +256,10 @@ def put(S,name,at=(0,0,0),ang=0,tilt=(0,0)):
             for l in p.loop_indices: ul.data[l].uv=uv[me.loops[l].vertex_index]
         o=bpy.data.objects.new(nm,me); S.collection.objects.link(o); o.parent=e
 if __name__=='__main__':
-    import time; n,out,q,*views=sys.argv[sys.argv.index('--')+1:]; t=time.time(); bpy.ops.wm.read_factory_settings(use_empty=True); final=q=='final'; S=studio(*((1400,880) if final else (1000,625)),14 if final else 6); mats=look(); [setattr(mats[k].node_tree.nodes['Principled BSDF'].inputs['Emission Strength'],'default_value',v) for k,v in (('redl',5),('cyan',4),('grn',4))]
+    import time; n,out,q,*views=sys.argv[sys.argv.index('--')+1:]; t=time.time(); bpy.ops.wm.read_factory_settings(use_empty=True); final=q=='final'; S=studio(*((1400,880) if final else (1000,625)),14 if final else 6); mats=look(); [setattr(mats[k].node_tree.nodes['Principled BSDF'].inputs['Emission Strength'],'default_value',v) for k,v in (('redl',9 if NIGHT else 5),('cyan',8 if NIGHT else 4),('grn',7 if NIGHT else 4),('lamp',14 if NIGHT else 4),('winlit',1.5 if NIGHT else .42))]
     asphalt(mats,dict(c=(-38,-9),b=(-68,-37)).get(n,(-70,-39)))
     if n=='orig': AREA[:]=-113,113,-73,73; cs=cams((-4,6),1.17,33); put(S,'airfield'); [jet(k,x,y,a,.3) for k,x,y,a in (('raptor',-21,23,-PI/2),('stealth',10,23,-PI/2),('raptor',-56,-49,0),('aurora',-56,-13,0),('comanche',67,42,-.9))]
     else: P,cs=ALL[n](); finish(P,mats); print('BUILT',n,len(P.hi.faces),f'{time.time()-t:.0f}s',flush=True)
-    ground(mats,lambda x,y:AREA[0]-2<x<AREA[1]+2 and AREA[2]-2<y<AREA[3]+2); [put(S,*j) for j in JETS]; volumes(S); S.view_settings.exposure=.72; S.world.node_tree.nodes['Background'].inputs[1].default_value=.145
+    ground(mats,lambda x,y:AREA[0]-2<x<AREA[1]+2 and AREA[2]-2<y<AREA[3]+2); [put(S,*j) for j in JETS]; volumes(S); S.view_settings.exposure=.72; S.world.node_tree.nodes['Background'].inputs[1].default_value=.145; lights(S)
     if os.environ.get('CAM'): e=[float(q) for q in os.environ['CAM'].split(',')]; cs=dict(zoom=(e[:3],e[3:6],e[6]))
-    for v in views or [*cs]: shoot(S,*cs[v],os.path.join(out,f'{n}_{v}{"" if final else "_d"}.jpg')); print('SHOT',v,f'{time.time()-t:.0f}s',flush=True)
+    for v in views or [*cs]: shoot(S,*cs[v],os.path.join(out,f'{n}_{v}{"_night" if NIGHT else ""}{"" if final else "_d"}.jpg')); print('SHOT',v,f'{time.time()-t:.0f}s',flush=True)

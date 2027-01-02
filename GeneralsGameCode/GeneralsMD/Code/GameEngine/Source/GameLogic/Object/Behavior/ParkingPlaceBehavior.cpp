@@ -100,6 +100,17 @@ void ParkingPlaceBehavior::buildInfo()
 				tmp.format("Runway%dPrep%d",col+1,row+1);
 				getObject()->getSingleLogicalBonePosition(tmp.str(), &info.m_prep, nullptr);
 
+				// TheSuperHackers @feature 02/01/2027 Airfields larger than the original can have places beside the runway.
+				// Their aircraft follow the taxiway over these optional bones to the start of the runway.
+				info.m_taxiCount = 0;
+				while (info.m_taxiCount < PPInfo::MAX_RUNWAY_TAXI)
+				{
+					tmp.format("Runway%dTaxi%d%c",col+1,row+1,'A'+info.m_taxiCount);
+					if (!getObject()->getSingleLogicalBonePosition(tmp.str(), &info.m_taxi[info.m_taxiCount], nullptr))
+						break;
+					++info.m_taxiCount;
+				}
+
 				info.m_runway = col;
 				info.m_door = (ExitDoorType)door++;
 				info.m_objectInSpace = INVALID_ID;
@@ -383,6 +394,9 @@ void ParkingPlaceBehavior::calcPPInfo( ObjectID id, PPInfo *info )
 		const ParkingPlaceBehaviorModuleData* d = getParkingPlaceBehaviorModuleData();
 		info->parkingSpace = d->m_parkInHangars ? ppi->m_hangarStart : ppi->m_location;
 		info->runwayPrep = ppi->m_prep;
+		info->runwayTaxiCount = ppi->m_taxiCount;
+		for (Int i = 0; i < ppi->m_taxiCount; ++i)
+			info->runwayTaxi[i] = ppi->m_taxi[i];
 		info->parkingOrientation = d->m_parkInHangars ? ppi->m_hangarStartOrient : ppi->m_orientation;
 		info->runwayStart = rr.m_start;
 		info->runwayEnd = rr.m_end;
@@ -405,7 +419,7 @@ void ParkingPlaceBehavior::calcPPInfo( ObjectID id, PPInfo *info )
 		{
 			if (it->m_inUseBy == id)
 			{
-				if (it->m_wasInLine)
+				if (it->m_wasInLine && ppi->m_taxiCount == 0)
 				{
 					info->runwayStart = info->runwayPrep;
 				}

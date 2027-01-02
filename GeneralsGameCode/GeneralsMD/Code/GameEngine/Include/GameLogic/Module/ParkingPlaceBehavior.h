@@ -160,6 +160,8 @@ private:
 		Real         m_hangarStartOrient;
 		Coord3D      m_location;
 		Coord3D      m_prep;
+		Coord3D      m_taxi[PPInfo::MAX_RUNWAY_TAXI];
+		Int          m_taxiCount;
 		Real         m_orientation;
 		Int          m_runway;
 		ExitDoorType m_door;
@@ -173,6 +175,7 @@ private:
 			m_hangarStartOrient = 0;
 			m_location.zero();
 			m_prep.zero();
+			m_taxiCount = 0;
 			m_orientation = 0;
 			m_runway = 0;
 			m_door = DOOR_NONE_AVAILABLE;
