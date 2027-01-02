@@ -1,0 +1,4 @@
+"""gla_supply_sheet.py: the 3D model of the GLA supply stash with the simple drawing it was made from -> ../../docs/look-proposals/26-gla-supply-model.jpg"""
+import os; from PIL import Image, ImageDraw, ImageFont
+H=os.path.dirname(os.path.abspath(__file__)); L=H+'/../../docs/look-proposals/'; a=Image.open(H+'/../perf/work/gla/sup_hero_s.jpg').convert('RGB').resize((1400,880),Image.LANCZOS); b=Image.open(L+'25-supply-gla-ideas.jpg').crop((110,672,710,1150)).resize((340,271),Image.LANCZOS)
+x,y=a.width-352,a.height-287; a.paste((25,25,25),(x,y,a.width-4,y+279)); a.paste(b,(x+4,y+4)); f=ImageFont.truetype('arialbd.ttf',18); d=ImageDraw.Draw(a); d.rectangle((x+4,y+4,x+158,y+30),fill=(25,25,25)); d.text((x+12,y+7),'The drawing (B)',font=f,fill='white'); a.save(L+'26-gla-supply-model.jpg',quality=92)
