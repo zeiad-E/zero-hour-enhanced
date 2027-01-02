@@ -56,6 +56,7 @@ def tilt(names,at,axis,deg):
         for bm in (LO[n].lo if n in LO else None,P.parts[n].hi if n in P.parts else None):
             if bm: bm.transform(M_)
 GLASS=[(.10,.135,.165,1),(.16,.21,.26,1)]                        # window glass: near the ground, high up
+CLEAR=[]                                                        # x0 x1 y0 y1 on the ground where the snow is ploughed away (runways)
 def bakeize(mats,snow):
     for name,m in mats.items():
         N,K=m.node_tree.nodes,m.node_tree.links; B=next(n for n in N if n.type=='BSDF_PRINCIPLED'); O=next(n for n in N if n.type=='OUTPUT_MATERIAL')
@@ -69,18 +70,35 @@ def bakeize(mats,snow):
         def noise(s,d,off=0): a=nd('ShaderNodeVectorMath',operation='MULTIPLY_ADD'); K.new(geo.outputs['Position'],a.inputs[0]); a.inputs[1].default_value=(s,s,s); a.inputs[2].default_value=(off,off,off); n=nd('ShaderNodeTexNoise'); n.inputs['Scale'].default_value=1; n.inputs['Detail'].default_value=d; K.new(a.outputs[0],n.inputs['Vector']); return n.outputs[0]
         def step(v,a,b): n=nd('ShaderNodeMapRange',interpolation_type='SMOOTHSTEP'); put(n.inputs[0],v); n.inputs[1].default_value=a; n.inputs[2].default_value=b; return n.outputs[0]
         def ao(d): n=nd('ShaderNodeAmbientOcclusion',samples=4); n.inputs['Distance'].default_value=d; return n.outputs['AO']
+        def plough(sn):
+            for x0,x1,y0,y1 in CLEAR:
+                X,Y=(ma('ADD',sep.outputs[i],ma('MULTIPLY',ma('SUBTRACT',noise(.12,4,31+i),.5),9)) for i in (0,1)); k=ma('LESS_THAN',sep.outputs[2],1.6)
+                for v in (step(X,x0-1.5,x0+1.5),ma('SUBTRACT',1,step(X,x1-1.5,x1+1.5)),step(Y,y0-1.5,y0+1.5),ma('SUBTRACT',1,step(Y,y1-1.5,y1+1.5))): k=ma('MULTIPLY',k,v)
+                sn=ma('MULTIPLY',sn,ma('SUBTRACT',1,ma('MULTIPLY',k,.93)))
+            return sn
         al=B.inputs['Alpha'].links
         if al: under=(.255,.235,.195,1); under=mix(ma('GREATER_THAN',sep.outputs[2],20),under,(.062,.060,.056,1)) if name.startswith('mark') else under; c=mix(al[0].from_socket,under,c)
         if name=='team': c=mix(0,(.23,.22,.20,1),c)
         if name=='glass': c=mix(step(sep.outputs[2],0,45),*GLASS)
         if DMG: k=DMG/2; so=step(noise(.055,7,40),.60-.16*k,.74-.10*k); c=mix(ma('MULTIPLY',so,.55+.35*k),c,(.016,.014,.013,1)); c=mix(ma('MULTIPLY',step(noise(.35,7,90),.55,.72),.25+.3*k),c,(.045,.038,.032,1))
         a=ao(13); f=ma('ADD',.45,ma('MULTIPLY',ma('POWER',a,1.1),.55)); bl=B.inputs['Normal'].links
-        if snow: sn=ma('MULTIPLY',ma('MULTIPLY',step(up,.35,.85),step(ma('ADD',noise(.10,6,7),ma('MULTIPLY',a,.25)),.53,.70)),step(a,.25,.55)); c=mix(ma('MULTIPLY',sn,.94),c,(.36,.385,.43,1))
+        if snow: sn=ma('MULTIPLY',ma('MULTIPLY',step(up,.35,.85),step(ma('ADD',noise(.10,6,7),ma('MULTIPLY',a,.25)),.53,.70)),step(a,.25,.55)); sn=plough(sn) if CLEAR else sn; c=mix(ma('MULTIPLY',sn,.94),c,(.36,.385,.43,1))
         if bl and bl[0].from_node.type=='BUMP':
             L=(-.42,-.52,.74); d=[]
             for v in (bl[0].from_socket,geo.outputs['Normal']): q=nd('ShaderNodeVectorMath',operation='DOT_PRODUCT'); K.new(v,q.inputs[0]); q.inputs[1].default_value=L; d.append(q.outputs['Value'])
             f=ma('MULTIPLY',f,ma('MINIMUM',ma('MAXIMUM',ma('ADD',1,ma('MULTIPLY',ma('SUBTRACT',d[0],d[1]),.40)),.70),1.25))
         K.new(c,E.inputs[0]); put(E.inputs[1],f); K.new(E.outputs[0],O.inputs[0])
+def tiler(TS,TILE,new):
+    """-> tiles(...) for run: paints the flat see-through pictures of TILE: name -> (place in the picture, x0 z0 x1 z1 of what is painted, seen from behind?, builder); new: makes an empty shape"""
+    def tiles(S,ml,snow):
+        TW_,TH=TS; A=np.zeros((TH,TW_,4),'f4'); keep=(S.render.resolution_x,S.render.resolution_y,S.cycles.samples); S.render.film_transparent=True; S.cycles.samples=12; r=S.render.image_settings; r.file_format='PNG'; r.color_mode='RGBA'; r.color_depth='16'; U={}; S.view_settings.view_transform='Raw'; p=f'{out}_tile.png'
+        c=bpy.data.objects.new('tc',bpy.data.cameras.new('tc')); S.collection.objects.link(c); c.data.type='ORTHO'; c.data.clip_end=900; S.camera=c
+        for k,((x,y,w,h),(x0,z0,x1,z1),b,f) in TILE.items():
+            Q_=new(); f(Q_); o=obj(Q_.hi,'tile',ml,38); S.render.resolution_x,S.render.resolution_y=w,h; e=((z1-z0)/h)/((x1-x0)/w); S.render.pixel_aspect_x,S.render.pixel_aspect_y=(1,e) if e>=1 else (1/e,1)
+            xa,xb=(-x1,-x0) if b else (x0,x1); c.data.sensor_fit='HORIZONTAL'; c.data.ortho_scale=x1-x0; c.location=((xa+xb)/2,300 if b else -300,(z0+z1)/2); c.rotation_euler=(math.pi/2,0,math.pi if b else 0); S.render.filepath=p; bpy.ops.render.render(write_still=True)
+            im=bpy.data.images.load(p); im.colorspace_settings.name='Non-Color'; im.alpha_mode='CHANNEL_PACKED'; a=np.empty(w*h*4,'f4'); im.pixels.foreach_get(a); A[y:y+h,x:x+w]=a.reshape(h,w,4)[::-1]; bpy.data.images.remove(im); bpy.data.objects.remove(o); U[k]=(x/TW_,1-(y+h)/TH,(x+w)/TW_,1-y/TH)
+        os.remove(p); S.render.film_transparent=False; S.render.pixel_aspect_x=S.render.pixel_aspect_y=1; S.render.resolution_x,S.render.resolution_y,S.cycles.samples=keep; return {f'cut{snow}':A,'tilek':np.array([*U]),'tileu':np.array([*U.values()],'f4')}
+    return tiles
 def shadow_(): return np.array([np.array(p)[[i,j,k]] for a in SH for p in [[q[:] for r_ in a for q in r_]] for m in [len(a[0])] for (i,j,k) in [t for L in range(len(a)-1) for i in range(m) for t in ((L*m+i,L*m+(i+1)%m,(L+1)*m+(i+1)%m),(L*m+i,(L+1)*m+(i+1)%m,(L+1)*m+i))]+[(0,i+1,i) for i in range(1,m-1)]+[((len(a)-1)*m,(len(a)-1)*m+i,(len(a)-1)*m+i+1) for i in range(1,m-1)]])
 def run(cam,pair=None,dens=None,cage=None,tiles=None):
     """cam: for the quick views; pair: light piece -> detailed piece; dens: share of the picture; cage: how far outside the painting starts; tiles: see-through pictures"""

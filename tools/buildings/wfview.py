@@ -1,16 +1,16 @@
-"""wfview.py <out.jpg> <az> <el> <state suffix>: draws the exported war factory with its moving parts, without the game"""
+"""wfview.py <out.jpg> <az> <el> <state suffix>: draws the exported war factory with its moving parts, without the game. VIEW="airg abarfrccmd 330" draws the airfield (folder, file, width of the picture)"""
 import sys, os, numpy as np; H=os.path.dirname(os.path.abspath(__file__)); sys.path[:0]=[H,H+'/../vehicles']; import model as M, w3d; from PIL import Image
-O=H+'/../perf/work/'; out,az,el,s=sys.argv[1],float(sys.argv[2]),float(sys.argv[3]),(sys.argv[4] if len(sys.argv)>4 else ''); parts=sys.argv[5].split(',') if len(sys.argv)>5 else ['','_a8','_a7','_a3']; WF,HF=1500,950; TC={}
+O=H+'/../perf/work/'; out,az,el,s=sys.argv[1],float(sys.argv[2]),float(sys.argv[3]),(sys.argv[4] if len(sys.argv)>4 else ''); parts=sys.argv[5].split(',') if len(sys.argv)>5 else ['','_a8','_a7','_a3']; WF,HF=1500,950; TC={}; DIR,BASE,WIDE=(os.environ.get('VIEW') or 'wfg abwarfact 262').split()
 def tex(n):
     if n not in TC:
-        b=os.path.splitext(n)[0].lower(); p=next((O+d+b+'.dds' for d in ('wfg/out/','hq/out/') if os.path.exists(O+d+b+'.dds')),None)
+        b=os.path.splitext(n)[0].lower(); p=next((O+d+b+'.dds' for d in (DIR+'/out/','hq/out/') if os.path.exists(O+d+b+'.dds')),None)
         try: t=Image.open(p) if p else M.texture(n)
         except Exception: t=None
         TC[n]=np.asarray(t.convert('RGBA')).astype('f4') if t is not None else np.full((1,1,4),200,'f4')
     return TC[n]
-im=np.full((HF,WF,3),(132,112,84),'f4'); z=np.full((HF,WF),-1e9); a,e=np.radians(az),np.radians(el); c,q=np.cos(a),np.sin(a); R=np.array([[c,-q,0],[q*np.sin(e),c*np.sin(e),np.cos(e)],[-q*np.cos(e),-c*np.cos(e),np.sin(e)]]); sun=np.array([.35,-.45,.82]); sun/=np.linalg.norm(sun); SC=WF/262; n_=0
+im=np.full((HF,WF,3),(132,112,84),'f4'); z=np.full((HF,WF),-1e9); a,e=np.radians(az),np.radians(el); c,q=np.cos(a),np.sin(a); R=np.array([[c,-q,0],[q*np.sin(e),c*np.sin(e),np.cos(e)],[-q*np.cos(e),-c*np.cos(e),np.sin(e)]]); sun=np.array([.35,-.45,.82]); sun/=np.linalg.norm(sun); SC=WF/float(WIDE); n_=0
 for f in parts:
-    fn=f'{O}wfg/out/abwarfact{f}{s if f=="" else ""}.w3d'; m=M.Model('abwarfact',open(fn,'rb').read())
+    fn=f'{O}{DIR}/out/{BASE}{f}{s if f=="" else ""}.w3d'; m=M.Model(BASE,open(fn,'rb').read())
     for x in m.mesh:
         if x.name in ('SHADOW','GLOW') or not len(x.t): continue
         uv=x.uv
